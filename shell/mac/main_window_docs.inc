@@ -1,16 +1,14 @@
 #pragma mark - 文档
 
-- (void)loadBuiltinSample
+// 启动或新窗口没有待打开文件时进入空白文档，不再默认载入内置示例。
+// 首次加载必须用 setMarkdown 触发 loadPage：newDocument() 只是对已加载
+// 页面下发脚本，页面尚未创建时会被丢弃。
+- (void)startBlankDocument
 {
-    NSURL *url = [[NSBundle mainBundle] URLForResource:@"welcome"
-                                         withExtension:@"md"
-                                          subdirectory:@"samples"];
-    NSString *text = url
-        ? [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:NULL]
-        : nil;
-    self.lastText = text ?: @"# 欢迎\n\n没有找到内置示例文档。\n";
     self.filePath = nil;
-    _controller->setMarkdown(self.lastText.UTF8String, "");
+    self.lastText = @"";
+    self.saveAsRequested = NO;
+    _controller->setMarkdown("", "");
     [self updateWindowTitle];
 }
 

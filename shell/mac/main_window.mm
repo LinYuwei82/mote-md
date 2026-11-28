@@ -69,7 +69,7 @@ NSNotificationName const MoteWindowWillCloseNotification = @"MoteWindowWillClose
 - (BOOL)systemIsDark;
 - (void)applyTheme;
 - (void)updateMenuStates;
-- (void)loadBuiltinSample;
+- (void)startBlankDocument;
 - (NSString *)displayName;
 - (void)newDocument;
 - (void)startNewDocument;

@@ -47,7 +47,7 @@
     if (pendingPath.length > 0)
         [self openPath:pendingPath];
     else
-        [self loadBuiltinSample];
+        [self startBlankDocument];
     // 页面就绪前先记住主题，ready 后由 core 补发
     [self applyTheme];
     [window center];

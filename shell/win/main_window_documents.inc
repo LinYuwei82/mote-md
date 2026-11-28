@@ -7,16 +7,17 @@ void MoteMainWindow::layout()
     host_->resize(client.right - client.left, client.bottom - client.top);
 }
 
-void MoteMainWindow::load_builtin_sample()
+// 启动或新窗口没有待打开文件时进入空白文档，不再默认载入内置示例。
+// 首次加载必须用 setMarkdown 触发 load_page：new_document() 只是对已加载
+// 页面下发脚本，WebView2 尚未创建时会被丢弃。
+void MoteMainWindow::start_blank_document()
 {
-    const std::string sample_path = exe_directory() + "\\samples\\welcome.md";
-    std::string text;
-    if (!read_text_file(sample_path, &text) || text.empty())
-        text = "# 欢迎\n\n没有找到内置示例文档。\n";
     file_path_.clear();
     last_dir_.clear();
-    last_text_ = text;
-    controller_->setMarkdown(text, "");
+    last_text_.clear();
+    crlf_ = false;
+    save_as_requested_ = false;
+    controller_->setMarkdown("", "");
     update_title();
 }
 

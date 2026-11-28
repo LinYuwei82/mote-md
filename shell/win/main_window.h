@@ -96,7 +96,7 @@ private:
     void layout();
     void update_title();
     std::wstring display_name() const;
-    void load_builtin_sample();
+    void start_blank_document();
     void new_document();
     void start_new_document();
     void open_document();

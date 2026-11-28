@@ -25,7 +25,7 @@ LRESULT MoteMainWindow::handle_create(HWND hwnd)
         pending_path_.clear();
         open_path(pending);
     } else {
-        load_builtin_sample();
+        start_blank_document();
     }
     layout();
 
