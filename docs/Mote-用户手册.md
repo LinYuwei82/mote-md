@@ -82,24 +82,24 @@ Mote 按空行把文档切成**块**（paragraph block），这是整个编辑�
 
 ### 3.2 点击即编辑
 
-- 在渲染态下点击任意块，该块切换为 Markdown 原文输入态，其余块保持排版效果
-- 离开该块（点击别处、按 `Esc` 或切换应用）后，按原文重新渲染
+- 在渲染态下点击任意块，该块就地进入编辑态：文字保持原有排版，Markdown 标记以淡色零宽标签显示在光标附近，不会引起重排
+- 离开该块（点击别处、按 `Esc` 或切换应用）后，标记隐藏，按原文重新渲染
 
 ![渲染态：所有块按排版显示](../screenshots/inline-proto-1-view.png)
 
-![点击某块后：该块显示 Markdown 原文](../screenshots/inline-proto-2-bold-active.png)
+![点击某块后：该块就地编辑，标记淡色显示](../screenshots/inline-proto-2-bold-active.png)
 
-![离开该块后：再次渲染](../screenshots/inline-proto-4-after-leave.png)
+![离开该块后：标记隐藏，再次渲染](../screenshots/inline-proto-4-after-leave.png)
 
-### 3.3 缩放与内联标记
+### 3.3 内联标记
 
-窗口较窄时，标题的 `#`、粗体的 `**`、链接的 `[]()` 等标记会以淡色内联方式显示，方便定位但不破坏排版。
+编辑任意块时，标题的 `#`、粗体的 `**`、链接的 `[]()` 等标记会在光标附近以淡色显示，方便定位但不破坏排版。
 
-![窄窗口内联标记](../screenshots/inline-markers-before-zoom.png)
+![编辑块内：光标附近显示淡色标记](../screenshots/inline-markers-before-zoom.png)
 
-放大后标记隐藏：
+离开该块后标记隐藏：
 
-![放大后标记隐藏](../screenshots/inline-markers-after-zoom.png)
+![离开该块后：标记隐藏](../screenshots/inline-markers-after-zoom.png)
 
 ### 3.4 跨块选区
 
@@ -327,11 +327,11 @@ def hello():
 | `Cmd+-`（Windows：`Ctrl+-`） | 缩小一级 |
 | `Cmd+0`（Windows：`Ctrl+0`） | 重置为默认 100% |
 
-缩放级别 100% / 121% / 260%：
+缩放级别 100% / 120% / 260%：
 
 ![100%](../screenshots/preview-zoom-100.png)
 
-![121%](../screenshots/preview-zoom-121.png)
+![120%](../screenshots/preview-zoom-121.png)
 
 ![260%](../screenshots/preview-zoom-260.png)
 

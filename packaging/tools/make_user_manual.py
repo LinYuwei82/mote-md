@@ -105,11 +105,11 @@ code {
   font-size: 0.9em; background: #f2f4f7; padding: 0 2pt; border-radius: 2pt;
 }
 pre code { background: none; padding: 0; }
-figure { margin: 10pt 0; text-align: center; page-break-inside: avoid; }
+figure { margin: 10pt 0; text-align: center; page-break-inside: avoid; page-break-before: avoid; }
 figure img { max-width: 100%; height: auto; }
 figcaption { font-size: 9pt; color: #718096; margin-top: 4pt; }
 img { max-width: 100%; height: auto; }
-hr { border: none; border-top: 0.6pt solid #e2e8f0; margin: 10pt 0; }
+hr { display: none; }
 """
 )
 
