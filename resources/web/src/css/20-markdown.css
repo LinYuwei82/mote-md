@@ -1,7 +1,8 @@
 body.source-mode #editor { display: none; }
 
+/* 屏幕段间距按原 0.85em 缩减四分之一（×0.75）；PDF 的段间距在 80-pdf.css 单独定义，两者互不影响 */
 .block {
-  margin: 0 0 0.85em;
+  margin: 0 0 0.6375em;
   padding: 2px 0;
   white-space: pre-wrap;
   overflow-wrap: break-word;
