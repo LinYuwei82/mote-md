@@ -1,6 +1,6 @@
 # Mote 用户手册
 
-> **Mote v1.0.33** · macOS / Windows 双平台 · 最后更新 2026-11-28
+> **Mote v1.0.35** · macOS / Windows 双平台 · 最后更新 2026-11-29
 > C++20 原生薄外壳 + 系统 WebView 的 Markdown 查看 / 编辑器。macOS 用 AppKit + WKWebView，Windows 用 Win32 + WebView2。前端零框架、无打包器（构建期按清单拼成单文件），不含 Electron 运行时。
 
 ---
@@ -36,7 +36,7 @@
 
 从官方下载页获取最新版本：
 
-- **macOS**：macOS 14+ · Apple Silicon（M 系列）· [下载 .dmg](https://dl.xiaotu.online/mote/mote-1.0.33-macos-arm64.dmg)
+- **macOS**：macOS 14+ · Apple Silicon（M 系列）· [下载 .dmg](https://dl.xiaotu.online/mote/mote-1.0.35-macos-arm64.dmg)
 - **Windows**：Windows 10/11 · 64 位 · 下载安装包（setup.exe）或绿色版（zip）
 
 Windows 首次安装时，若系统缺少 WebView2 Runtime，安装包会显示一个可选的 WebView2 安装任务（默认勾选），随 Mote 一起自动安装，无需手动下载。
@@ -556,7 +556,7 @@ Windows 端分页由 Chromium 决定。
 
 ### Q：为什么启动和打开文件变快了？
 
-自 1.0.25 起，mermaid 图形库改为按需加载——只有文档里真正出现 mermaid 代码块时才会加载，页面体积大幅减小，启动到可编辑实测快约 35%。双击 `.md` 文件启动时也会直接打开目标文件，不再先加载示例页。mermaid 的渲染与导出行为不变，导出时会等待出图完成。
+自 1.0.25 起，mermaid 图形库改为按需加载——只有文档里真正出现 mermaid 代码块时才会加载，页面体积大幅减小，启动到可编辑实测快约 35%。双击 `.md` 文件启动时直接打开目标文件；普通启动也不再加载示例页，而是进入空白文档（自 1.0.34 起）。mermaid 的渲染与导出行为不变，导出时会等待出图完成。
 
 ### Q：macOS 首次打开提示"无法验证开发者"？
 
@@ -585,4 +585,4 @@ Mote 已通过 Apple 公证（Notarized Developer ID）。macOS 14+ 在 Gatekeep
 
 ---
 
-**Mote · v1.0.33 用户手册 · © 2026**
+**Mote · v1.0.35 用户手册 · © 2026**

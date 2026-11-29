@@ -1,6 +1,6 @@
 # OSS 发布布局（安装包 / 更新清单 / 手册 / 官网）
 
-> 更新日期：2026-11-28（末尾更新 2026-11-28：线上快照刷新为 Mote 1.0.33+30——修复分隔线插入崩溃、前端与原生代码按域分片重构、新增 122 条测试并接入 CI；同日清理 mote 1.0.5–1.0.32 共 82 个历史包 208 MB，`mote/` 仅保留当前版本。发布实操教训见《发布工作流》，CI stamp `/INCLUDE` 加固自 1.0.31 起持续验证「✓ 构建号一致」）
+> 更新日期：2026-11-29（末尾更新 2026-11-29：线上快照刷新为 Mote 1.0.35+32——1.0.34 启动改为空白文档，1.0.35 块间距缩减四分之一；1.0.34/1.0.35 发布后未再清理历史包，`mote/` 当前保留 1.0.33、1.0.34、1.0.35。发布实操教训见《发布工作流》，CI stamp `/INCLUDE` 加固自 1.0.31 起持续验证「✓ 构建号一致」）
 > **当前发布口径**：正式发布从 tag `v<semver>+<seq>` 触发，`build = seq`（从 1 起，无固定基数）；下面带日期的版本号与构建号是发布当时的快照，最新值以线上 `manifest.json` 为准。
 > 数据来源：`oss://xiaotu-update-sz`、`oss://xiaotu-site-sz` 线上对象与元数据实测
 > 适用仓库：`xiaotu-inventory`、`dev_card_cpp`、`mote`
@@ -12,6 +12,8 @@
 > - 2026-11-28：三产品统一为「桶内只留当前版本」。本轮再删 xiaotu 1.0.26/1.0.27、
 >   devcard 1.4.3/1.4.4 以及 devcard 遗留的孤立 `.edSignature`，共 30 个对象、约 55 MB；
 >   旧版本均可在各自 GitHub Release 归档中取回。
+> - 2026-11-29：Mote 1.0.34 / 1.0.35 连续发布，未再清理历史包；`mote/` 当前保留
+>   1.0.33、1.0.34、1.0.35 三套安装包。
 
 ## 一、总览：东西放在哪
 
@@ -122,17 +124,17 @@ https://dl.xiaotu.online/<product>/updates/stable/appcast.xml      # Sparkle
 > 桶内仅保留当前 1.0.28；1.0.2–1.0.27 的历史包已于 2026-11-28 清理，
 > 需要回滚时从 GitHub Release 取回。
 
-### 3.3 Mote（macOS 当前 1.0.33，Windows 当前 1.0.33）
+### 3.3 Mote（macOS 当前 1.0.35，Windows 当前 1.0.35）
 
-当前版本（v2 命名，`dl.xiaotu.online/mote/`，2026-11-28 发布 1.0.33+30）：
+当前版本（v2 命名，`dl.xiaotu.online/mote/`，2026-11-29 发布 1.0.35+32）：
 
 | 类型 | 对象键 | 大小（字节） | Content-Type |
 |---|---|---|---|
-| DMG | `mote/mote-1.0.33-macos-arm64.dmg` | 3,218,500 | `application/octet-stream` |
-| EXE | `mote/mote-1.0.33-win64-setup.exe` | 3,563,428 | `application/octet-stream` |
-| ZIP | `mote/mote-1.0.33-win64-portable.zip` | 1,878,925 | `application/zip` |
+| DMG | `mote/mote-1.0.35-macos-arm64.dmg` | 3,218,190 | `application/octet-stream` |
+| EXE | `mote/mote-1.0.35-win64-setup.exe` | 3,562,811 | `application/octet-stream` |
+| ZIP | `mote/mote-1.0.35-win64-portable.zip` | 1,878,352 | `application/zip` |
 
-> `build` 自 1.0.27 起统一为 tag 序号（1.0.33 = 30），双平台同值；macOS 客户端把编译期
+> `build` 自 1.0.27 起统一为 tag 序号（1.0.35 = 32），双平台同值；macOS 客户端把编译期
 > `MOTE_BUILD`（与 Info.plist `CFBundleVersion` 同源）传给更新判定：同版本重发按 build 区分，
 > 口径与小兔 / DevCard 一致。
 > Mote 的发布构建由脚本 / CI 显式传 `MOTE_RELEASE_BUILD=ON`（旧名 `MOTE_STRICT_BUILD` 仍兼容）：
@@ -144,6 +146,7 @@ https://dl.xiaotu.online/<product>/updates/stable/appcast.xml      # Sparkle
 > 2026-11-19 从 OSS 删除（连同 1.0.3 全套，共 8 个对象 10 MB）。
 > 2026-11-28 又把 `mote/` 清到只剩 1.0.33：删除 1.0.5–1.0.32 共 82 个对象、约 208 MB；
 > 1.0.32 全套归档在 GitHub Release `v1.0.32+29`，可回源。
+> 2026-11-29 发布 1.0.34 / 1.0.35 后未再清理，当前桶内保留 1.0.33、1.0.34、1.0.35。
 
 ## 四、PDF 手册与发布说明
 
@@ -154,16 +157,16 @@ https://dl.xiaotu.online/<product>/updates/stable/appcast.xml      # Sparkle
 | `xiaotu/manual.pdf` | 3,946,985 | `application/pdf` | `public, max-age=86400` |
 | `xiaotu/release-notes-1.0.28.html` | 2,921 | `text/html; charset=utf-8` | `public, max-age=3600` |
 | `mote/manual.pdf` | 1,866,795 | `application/pdf` | `public, max-age=86400` |
-| `mote/release-notes-1.0.33.html` | 2,120 | `text/html; charset=utf-8` | `public, max-age=3600` |
+| `mote/release-notes-1.0.35.html` | 1,872 | `text/html; charset=utf-8` | `public, max-age=3600` |
 
-> 历史版本的说明页仍按版本保留：mote 28 份（1.0.0–1.0.33）、devcard 18 份（1.2.8–1.4.5）、
+> 历史版本的说明页仍按版本保留：mote 30 份（1.0.0–1.0.35）、devcard 18 份（1.2.8–1.4.5）、
 > xiaotu 22 份（1.0.3–1.0.28）。`mote/release-notes-1.0.4.html`、`xiaotu/release-notes-1.0.3.html`、
 > `xiaotu/release-notes-1.0.2.html` 已于 2026-11-19 随 1.0.3 / 1.0.4 全套从 OSS 删除。
 > 发布脚本（Mote / DevCard 的 `publish_macos.sh`、小兔的 `publish_macos.sh`）检测
 > 仓库里的 `docs/release-notes-<版本>.html`，存在才一并上传并写入清单 `notes_url`；
 > 缺 `.html` 则不写该字段。
 >
-> **notes_url 现状（2026-11-28）**：Mote 1.0.33、小兔 1.0.28 双平台均已写入；
+> **notes_url 现状（2026-11-29）**：Mote 1.0.35、小兔 1.0.28 双平台均已写入；
 > DevCard 1.4.5 仅 macOS 段有 `notes_url`，Windows 段缺（客户端在 `notes_url` 为空时
 > 不显示「查看完整更新说明…」按钮）。补发说明页不必重新打包：
 > `manifest_v2.py resign --notes-url <绝对地址>` 只改该字段
@@ -364,7 +367,7 @@ PowerShell 5 在 Windows 上只读 UTF-8 + BOM（`\xef\xbb\xbf`）的 `.ps1`；�
 1. **安装包是 `immutable`**：正常发版必须升版本号；只有修复清单错误而同版本重发时才覆盖同名对象（CNAME 直连、无 CDN，源站立即换字节），重发后核对 SHA256 已变化。`Cache-Control` 只影响客户端侧缓存。
 2. **清单生效**：源站上传即生效；客户端可能因 `max-age=60` 缓存最多 1 分钟，验证时等 1 分钟或加时间戳。下载页版本号由 `site.js` 自动读取，无需改 HTML。
 3. **发布脚本会校验产物**：Mote 校验 dmg 内 `SUFeedURL` 与 appcast 地址一致；guard（v2）校验绿色包内壳 exe 含当前 `manifest.json` 地址、清单 Ed25519 签名与产物 SHA256；不一致直接拒绝上传。
-4. **三个产品已全部迁移到 v2**：当前线上版本 / 构建号以各自 `updates/stable/manifest.json` 为准；正式发布的 `build` 取 tag 序号（从 1 起，无固定基数），旧日期编号只保留在历史发布记录中。Mote 历史包已于 2026-11-28 清理到只剩 1.0.33（删除 82 个对象、约 208 MB；1.0.32 归档在 GitHub Release `v1.0.32+29`）；同日 xiaotu/devcard 也清到只留当前版本（再删 30 个对象、约 55 MB）。
-5. **历史安装包已清零**：三产品桶内均只保留当前版本（Mote 1.0.33、xiaotu 1.0.28、devcard 1.4.5），旧版本可从各自 GitHub Release 归档取回；`manual.pdf`、`release-notes-*.html`、`manifest.json`、`appcast.xml` 长期保留。
+4. **三个产品已全部迁移到 v2**：当前线上版本 / 构建号以各自 `updates/stable/manifest.json` 为准；正式发布的 `build` 取 tag 序号（从 1 起，无固定基数），旧日期编号只保留在历史发布记录中。Mote 历史包已于 2026-11-28 清理到只剩 1.0.33（删除 82 个对象、约 208 MB；1.0.32 归档在 GitHub Release `v1.0.32+29`）；2026-11-29 发布 1.0.34 / 1.0.35 后未再清理，Mote 当前保留 1.0.33–1.0.35；同日 xiaotu/devcard 也清到只留当前版本（再删 30 个对象、约 55 MB）。
+5. **历史安装包状态**：三产品此前统一为只留当前版本；Mote 因 1.0.34 / 1.0.35 连续发布，当前保留 1.0.33–1.0.35，xiaotu 1.0.28、devcard 1.4.5 仍只留当前版本；旧版本可从各自 GitHub Release 归档取回；`manual.pdf`、`release-notes-*.html`、`manifest.json`、`appcast.xml` 长期保留。
 6. `dl.xiaotu.online/logs/` 下是 OSS 每小时访问日志，属系统产出，不在发布范围内。
 7. 桶根的 `devcard/`、`mote/`、`xiaotu/updates/` 等是控制台创建的 0 字节目录占位对象，可忽略。

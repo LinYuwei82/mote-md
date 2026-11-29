@@ -54,7 +54,7 @@ open build/release/Mote.app                      # 或直接运行
 ```bash
 bash tools/package/package_macos.sh --dmg
 # 产物：dist/Mote-macOS-native.zip / dist/Mote-macOS-native-*.dmg
-# 体积（1.0.33 实测）：.app 约 7.5 MB（含 Sparkle.framework）/ DMG 约 3.2 MB（3,218,500 字节）
+# 体积（1.0.35 实测）：.app 约 7.8 MB（含 Sparkle.framework）/ DMG 约 3.2 MB（3,218,190 字节）
 ```
 
 **发布前有四层门禁（2026-11-19 起），杜绝 1.0.4 残缺 DMG 回归：**
@@ -211,7 +211,7 @@ macOS 用 `Cmd`；Windows 把 `Cmd` 换成 `Ctrl`（`Option` 换成 `Alt`）。
 - **仅 arm64**：macOS 包只含 arm64 切片，Intel Mac 需自行重新构建。
 - **发布包需 Developer ID + 公证**：`package_macos.sh` 把签名证书与 notarytool 凭据作为硬性前提，不满足直接失败；已删除 `--skip-sign` / `--skip-notarize` 旁路参数。
 - **更新包强制 EdDSA 验签**：Sparkle 2 不接受只签 Developer ID 的更新包；签名私钥只在发布机上，丢失后无法为已发布版本续签。
-- **macOS 包只依赖系统框架**：正式发布一律带 Sparkle.framework（1.0.33 实测 `.app` 约 7.5 MB、DMG 约 3.2 MB），由 `MOTE_RELEASE_BUILD=ON` + `package_macos.sh` / `publish_macos.sh` 多层门禁硬拦截缺 framework 的产物；WebKit 由系统提供。
+- **macOS 包只依赖系统框架**：正式发布一律带 Sparkle.framework（1.0.35 实测 `.app` 约 7.8 MB、DMG 约 3.2 MB），由 `MOTE_RELEASE_BUILD=ON` + `package_macos.sh` / `publish_macos.sh` 多层门禁硬拦截缺 framework 的产物；WebKit 由系统提供。
 - **源码模式无语法高亮**：`Cmd+E` 下是纯文本编辑区。
 - **跨块查找需要显式换行**：块与块之间在检索文本里按一个换行计算，查询需用 `⌥↩` 或粘贴多行输入换行；命中边界落在行内格式内部时替换会拒绝（查找与高亮仍正常）。
 - **深色模式只覆盖正文区域**：网页侧（正文、标题、引用、表格、行内代码、代码块与语法高亮、目录、查找高亮、斜杠浮层）全部跟随主题；状态栏在深色下单独上色。菜单栏仍是系统原生外观，不随文档主题变化。
@@ -262,7 +262,7 @@ VERSION.txt              版本号唯一来源（单行 x.y.z）
 - [docs/发布工作流.md](docs/发布工作流.md)：从打包到 OSS 上线、补发说明页、凭据位置与验收命令
 - [docs/OSS-发布布局.md](docs/OSS-发布布局.md)：三个产品在 OSS 上的对象布局、缓存策略与体积
 - [docs/更新清单Schema-v2.md](docs/更新清单Schema-v2.md)：manifest.json 字段、验签规则与 `resign` 用法
-- [docs/release-notes-1.0.33.html](docs/release-notes-1.0.33.html) / [.md](docs/release-notes-1.0.33.md)：当前版本发布说明；其余历史版本见 `docs/release-notes-*`
+- [docs/release-notes-1.0.35.html](docs/release-notes-1.0.35.html) / [.md](docs/release-notes-1.0.35.md)：当前版本发布说明；其余历史版本见 `docs/release-notes-*`
 - [docs/release-notes-1.0.4.html](docs/release-notes-1.0.4.html)：1.0.4 发布说明（Windows 编码识别、构建号修正）
 - [docs/release-notes-1.0.3.html](docs/release-notes-1.0.3.html) / [1.0.2](docs/release-notes-1.0.2.html) / [1.0.1](docs/release-notes-1.0.1.html) / [1.0.0](docs/release-notes-1.0.0.html)：1.0 各版发布说明
 - [docs/release-notes-0.3.9.md](docs/release-notes-0.3.9.md) / [docs/release-notes-0.3.10.md](docs/release-notes-0.3.10.md)：0.3.x 近期版本发行说明（Windows 应用内更新、新图标）
