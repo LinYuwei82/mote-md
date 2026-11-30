@@ -38,8 +38,10 @@ required=(index.html download/index.html 404.html assets/css/site.css assets/js/
 for f in "${required[@]}"; do
     [ -f "$SOURCE/$f" ] || { echo "缺少站点文件：$SOURCE$f" >&2; exit 1; }
 done
-file_count="$(find "$SOURCE" -type f ! -name '.DS_Store' | wc -l | tr -d ' ')"
-echo "===== 站点源：${SOURCE}（${file_count} 个文件）"
+file_count="$(find "$SOURCE" \( -name '.git' -o -name 'tools' \) -prune -o -type f \
+    ! -name '.DS_Store' ! -name '.gitignore' ! -name 'README.md' ! -name 'LICENSE' -print \
+    | wc -l | tr -d ' ')"
+echo "===== 站点源：${SOURCE}（${file_count} 个发布文件）"
 
 # ---- ② 死链门禁：页面里指向 dl.xiaotu.online 的链接必须都是 200 ----
 # 站点门禁：渲染一致性、站内链接、无 JS 冒烟、CSS 对比度；失败直接中止。
@@ -78,9 +80,16 @@ if ! ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$PORT" "$HOST" 'true' 2>/dev/
 fi
 
 # ---- ④ 同步：--delete 让远端与站点源完全一致（站点目录只放站点文件）----
+# site 仓库根还有 .git、tools/、README.md、LICENSE 等开发文件，均不属于站点，
+# 必须排除；否则会把整个 git 仓库同步到公网 web 根。
 echo "===== 同步 $SOURCE → $HOST:$TARGET"
 rsync -az --delete \
     --exclude '.DS_Store' \
+    --exclude '.git' \
+    --exclude '.gitignore' \
+    --exclude 'tools' \
+    --exclude 'README.md' \
+    --exclude 'LICENSE' \
     -e "ssh -p $PORT" \
     "$SOURCE" "$HOST:$TARGET/"
 
@@ -93,5 +102,14 @@ ssh -p "$PORT" "$HOST" "
     echo \"远端文件数：\$(( \$(find '$TARGET' -type f | wc -l) ))\"
 "
 echo "发布完成：$TARGET"
+
+# ---- ⑥ OSS 静态站同步：pre.xiaotu.online（桶 xiaotu-site-sz）----
+# 桶名、对象路径、缓存头与 Content-Type 统一由 publish_site_oss.sh 维护，
+# 这里只负责在同一发布流程里追加一次，避免两处配置漂移。
+echo "===== 同步到 OSS（pre.xiaotu.online）"
+SITE_DIR="$SITE_DIR" \
+SITE_PUBLIC_URL="${SITE_PUBLIC_URL:-https://pre.xiaotu.online}" \
+    bash "$REPO_ROOT/tools/release/publish_site_oss.sh"
+echo "发布完成：oss://xiaotu-site-sz（pre.xiaotu.online）"
 echo "备案通过后执行 sudo certbot --nginx -d xiaotu.online -d www.xiaotu.online 签证书；"
 echo "备案期间可用 curl -H 'Host: xiaotu.online' http://47.107.36.33/ 验证。"

@@ -153,9 +153,10 @@ def cache_control(key):
 
 uploaded = []
 for root, dirs, files in os.walk(source):
-    dirs[:] = [d for d in dirs if not d.startswith(".")]
+    dirs[:] = [d for d in dirs if not d.startswith(".") and d != "tools"]
     for name in files:
-        if name == ".DS_Store":
+        # site 仓库根的开发文件不发布，桶里只保留站点页面
+        if name in (".DS_Store", "README.md", "LICENSE", ".gitignore"):
             continue
         path = os.path.join(root, name)
         key = os.path.relpath(path, source).replace(os.sep, "/")
