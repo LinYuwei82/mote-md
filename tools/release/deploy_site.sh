@@ -42,6 +42,10 @@ file_count="$(find "$SOURCE" -type f ! -name '.DS_Store' | wc -l | tr -d ' ')"
 echo "===== 站点源：${SOURCE}（${file_count} 个文件）"
 
 # ---- ② 死链门禁：页面里指向 dl.xiaotu.online 的链接必须都是 200 ----
+# 站点门禁：渲染一致性、站内链接、无 JS 冒烟、CSS 对比度；失败直接中止。
+echo "===== 站点门禁"
+python3 "$SITE_DIR/tools/render_site.py" --check
+
 # 下载域名与站点域名分开，页面只做「跳过去下载」，这里先把关，避免发出死链。
 if [ "$SKIP_LINK_CHECK" = "1" ]; then
     echo "===== 死链门禁：已跳过"
