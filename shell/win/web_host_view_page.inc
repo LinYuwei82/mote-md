@@ -1,15 +1,16 @@
-void WebHostView::load_page(const std::string &base_dir)
+void WebHostView::load_page(const std::string &base_dir, bool blank_start)
 {
     if (!webview_) {
         // 控制器还没建好：记住目录，建好后补一次导航
         page_pending_ = true;
         pending_dir_ = base_dir;
+        pending_blank_ = blank_start;
         return;
     }
 
     ++generation_;
     std::wstring url;
-    if (!build_page(base_dir, &url)) {
+    if (!build_page(base_dir, blank_start, &url)) {
         fail(L"无法准备编辑器页面。\n\n请确认发布包内的 web 目录完整。");
         return;
     }
@@ -18,7 +19,7 @@ void WebHostView::load_page(const std::string &base_dir)
     mote::perfMark("win:navigate");
 }
 
-bool WebHostView::build_page(const std::string &base_dir, std::wstring *url)
+bool WebHostView::build_page(const std::string &base_dir, bool blank_start, std::wstring *url)
 {
     const std::wstring web_dir = exe_directory() + L"\\web";
     std::string page = read_file(web_dir + L"\\editor.html");
@@ -123,7 +124,8 @@ bool WebHostView::build_page(const std::string &base_dir, std::wstring *url)
         ? "window.MOTE_INLINE_PROTO=true;"
         : "window.MOTE_INLINE_PROTO=false;";
     const std::string perf_flag = mote::perfEnabled() ? "window.MOTE_PERF=true;" : "";
-    replace_all(page, "__MOTE_JS__", flag + perf_flag + js);
+    const std::string blank_flag = blank_start ? "window.MOTE_START_BLANK=true;" : "";
+    replace_all(page, "__MOTE_JS__", flag + perf_flag + blank_flag + js);
     mote::perfMark("win:page_inlined");
 
     if (!base_dir.empty()) {

@@ -24,7 +24,7 @@ public:
     ~WebHostView();
 
     void resize(int width, int height);
-    void load_page(const std::string &base_dir);
+    void load_page(const std::string &base_dir, bool blank_start = false);
     void evaluate_script(const std::string &script);
     // 需要返回值的脚本（PDF 导出前量正文宽度），结果是页面的 JSON 文本
     void evaluate_script_result(const std::string &script,
@@ -42,7 +42,7 @@ private:
     void initialize();
     void fail(const wchar_t *message);
     void on_controller_created(HRESULT result, ICoreWebView2Controller *controller);
-    bool build_page(const std::string &base_dir, std::wstring *url);
+    bool build_page(const std::string &base_dir, bool blank_start, std::wstring *url);
     bool is_current_source(const std::wstring &source) const;
 
     HWND parent_ = nullptr;
@@ -60,6 +60,7 @@ private:
     std::wstring mermaid_file_;
     unsigned generation_ = 0;
     bool page_pending_ = false;
+    bool pending_blank_ = false;
     std::string pending_dir_;
     // 异步回调可能在窗口关闭后才到；用弱标记避免访问已析构的 this
     std::shared_ptr<bool> alive_ = std::make_shared<bool>(true);

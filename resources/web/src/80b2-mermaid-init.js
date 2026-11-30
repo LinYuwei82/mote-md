@@ -271,11 +271,26 @@
     Util.post({ type: 'log', message: 'PERF page_scripts now=' + performance.now().toFixed(1)
       + ' epoch=' + Date.now() + ' boot_epoch=' + _boot.epoch + ' boot_now=' + _boot.now.toFixed(1) });
   }
-  Util.post({ type: 'ready' });
+  // 空白启动：页面加载时先自己建好空文档，ready 后原生不再注入空字符串。
+  // 只走和 ready 后注入完全相同的 setMarkdown('')，不碰目录/缩放等视图状态。
+  // 仅 Windows 空白启动会设置该标记；其他平台/文件打开路径行为不变。
   return {
     scheduleMermaid: scheduleMermaid
   };
   })();
+
+  // 必须等 MermaidInit 赋值后再调 setMarkdown：setMarkdown 内部会访问
+  // MermaidInit.scheduleMermaid，在 IIFE 返回前调用会拿到 undefined。
+  if (window.MOTE_START_BLANK) {
+    window.MOTE_START_BLANK = false;
+    try {
+      window.mote.setMarkdown('');
+    } catch (e) {
+      Util.post({ type: 'log', message: 'PERF blank_init_error '
+        + (e && e.message ? e.message : String(e)) });
+    }
+  }
+  Util.post({ type: 'ready' });
 
 
 })();

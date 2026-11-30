@@ -43,6 +43,16 @@ void EditorController::setMarkdown(const std::string &text, const std::string &b
         injectMarkdown(text);
 }
 
+void EditorController::startBlank()
+{
+    // 复用首次加载的状态机，但把待注入正文清掉：页面 boot 时会按
+    // window.MOTE_START_BLANK 自己 newDocument()，ready 后不再注入空字符串。
+    setMarkdown("", "");
+    m_pendingText.clear();
+    m_hasPending = false;
+    m_lastSavedText.clear();
+}
+
 void EditorController::newDocument()
 {
     // 未命名文档没有磁盘位置：清掉 baseDir，图片粘贴会走「请先保存」提示。

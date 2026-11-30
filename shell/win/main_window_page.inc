@@ -7,8 +7,10 @@ void MoteMainWindow::evaluate_script(const std::string &script)
 void MoteMainWindow::load_page(const std::string &base_dir)
 {
     mote::perfMark("win:loadpage_call");
+    const bool blank = blank_load_;
+    blank_load_ = false;
     if (host_)
-        host_->load_page(base_dir);
+        host_->load_page(base_dir, blank);
 }
 
 void MoteMainWindow::navigation_completed()

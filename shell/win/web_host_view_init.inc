@@ -184,7 +184,8 @@ void WebHostView::on_controller_created(HRESULT result, ICoreWebView2Controller 
 
     if (page_pending_) {
         page_pending_ = false;
-        load_page(pending_dir_);
+        load_page(pending_dir_, pending_blank_);
+        pending_blank_ = false;
     }
 }
 
