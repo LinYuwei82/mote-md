@@ -26,6 +26,7 @@ bool WebHostView::build_page(const std::string &base_dir, std::wstring *url)
     const std::string js = read_file(web_dir + L"\\editor.js");
     if (page.empty() || css.empty() || js.empty())
         return false;
+    mote::perfMark("win:page_read");
 
     // mermaid.min.js（3.3MB）不再内联进页面：每次换页都重新解析它是启动与
     // 打开文件慢的主要原因。这里只留懒加载声明，库文件在下方拷到页面同目录，
@@ -47,6 +48,7 @@ bool WebHostView::build_page(const std::string &base_dir, std::wstring *url)
         : "window.MOTE_INLINE_PROTO=false;";
     const std::string perf_flag = mote::perfEnabled() ? "window.MOTE_PERF=true;" : "";
     replace_all(page, "__MOTE_JS__", flag + perf_flag + js);
+    mote::perfMark("win:page_inlined");
 
     if (!base_dir.empty()) {
         const std::string base = html_escape(directory_url(base_dir));
@@ -103,6 +105,7 @@ bool WebHostView::build_page(const std::string &base_dir, std::wstring *url)
     if (!mermaid_file_.empty() && mermaid_file_ != mermaid_path)
         DeleteFileW(mermaid_file_.c_str());
     mermaid_file_ = (!mec && mermaid_size > 0) ? mermaid_path : std::wstring();
+    mote::perfMark("win:mermaid_ready");
 
     if (!write_file(page_path, page))
         return false;

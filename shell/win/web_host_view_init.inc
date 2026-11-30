@@ -30,9 +30,11 @@ void WebHostView::initialize()
     }
     log_line((std::wstring(L"WebView2 runtime: ") + version).c_str());
     CoTaskMemFree(version);
+    mote::perfMark("win:runtime_probe");
 
     const std::wstring data_directory = user_data_directory();
     log_line((std::wstring(L"data dir: ") + data_directory).c_str());
+    mote::perfMark("win:env_call");
     const HRESULT created = create_environment(
         nullptr, data_directory.c_str(), nullptr,
         Microsoft::WRL::Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(

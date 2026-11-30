@@ -60,6 +60,16 @@
           + ' | serialize:' + (_t4-_t3).toFixed(1) + ' | history+toc:' + (_t5-_t4).toFixed(1)
           + ' | total:' + (_t5-_t0).toFixed(1)});
       }
+      // [perf] 仅测量用：首次整篇挂载后等两帧，近似「首屏可见」。
+      if (window.MOTE_PERF && !window.__moteFirstPaintProbe) {
+        window.__moteFirstPaintProbe = true;
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            Util.post({type:'log', message:'PERF first_paint now=' + performance.now().toFixed(1)
+              + ' epoch=' + Date.now()});
+          });
+        });
+      }
     },
     // 保存成功后由 Qt 回填基准文本；之后再撤销会重新变成“已修改”，
     // 重做回保存点则圆点消失
@@ -256,8 +266,11 @@
   ViewState.applyZoom();
   if (Config.INLINE_PROTO)
     document.body.classList.add('inline-proto');
-  if (window.MOTE_PERF)
-    Util.post({ type: 'log', message: 'PERF page_scripts ' + performance.now().toFixed(1) + 'ms' });
+  if (window.MOTE_PERF) {
+    var _boot = window.__motePerfBoot || { epoch: 0, now: 0 };
+    Util.post({ type: 'log', message: 'PERF page_scripts now=' + performance.now().toFixed(1)
+      + ' epoch=' + Date.now() + ' boot_epoch=' + _boot.epoch + ' boot_now=' + _boot.now.toFixed(1) });
+  }
   Util.post({ type: 'ready' });
   return {
     scheduleMermaid: scheduleMermaid

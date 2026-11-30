@@ -56,7 +56,11 @@ inline void perfMark(const char *tag)
     const double total = std::chrono::duration<double, std::milli>(now - perfOrigin()).count();
     const double delta = total - perfLast();
     perfLast() = total;
-    std::fprintf(stderr, "[perf] %-22s %9.1fms  (Δ %8.1fms)\n", tag, total, delta);
+    const long long epoch = static_cast<long long>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
+    std::fprintf(stderr, "[perf] %-22s %9.1fms  (Δ %8.1fms)  epoch=%lld\n",
+                 tag, total, delta, epoch);
     std::fflush(stderr);
 }
 

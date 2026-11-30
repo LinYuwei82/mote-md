@@ -215,6 +215,7 @@ bool MoteMainWindow::create()
     window_class.lpszClassName = kWindowClass;
     if (!RegisterClassExW(&window_class) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
         return false;
+    mote::perfMark("win:class_registered");
 
     const UINT dpi = GetDpiForSystem();
     RECT frame = { 0, 0, MulDiv(kDefaultWidth, dpi, 96), MulDiv(kDefaultHeight, dpi, 96) };
@@ -225,10 +226,12 @@ bool MoteMainWindow::create()
                             frame.bottom - frame.top, nullptr, nullptr, instance_, this);
     if (!hwnd_)
         return false;
+    mote::perfMark("win:window_created");
 
     // Chromium 在编辑区会先消费 Ctrl+Shift+S / Ctrl+Alt+E，连 AcceleratorKeyPressed
     // 都收不到；用进程内低级键盘钩子提前截获（首窗装一次，末窗卸）。
     ensure_keyboard_hook();
+    mote::perfMark("win:hook_ready");
     return true;
 }
 
@@ -236,8 +239,11 @@ void MoteMainWindow::show(int show_command)
 {
     if (!hwnd_)
         return;
+    mote::perfMark("win:show_begin");
     ShowWindow(hwnd_, show_command);
+    mote::perfMark("win:show_done");
     UpdateWindow(hwnd_);
+    mote::perfMark("win:updated");
 }
 
 MoteMainWindow *MoteMainWindow::create_new(HINSTANCE instance, const std::string &pending_path,
