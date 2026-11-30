@@ -17,7 +17,8 @@ void MoteMainWindow::start_blank_document()
     last_text_.clear();
     crlf_ = false;
     save_as_requested_ = false;
-    controller_->setMarkdown("", "");
+    blank_load_ = true;
+    controller_->startBlank();
     update_title();
 }
 

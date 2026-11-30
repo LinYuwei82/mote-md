@@ -75,6 +75,9 @@ public:
     explicit EditorController(EditorHost &host) : m_host(host) {}
 
     void setMarkdown(const std::string &text, const std::string &baseDir);
+    // 启动空白窗口：页面加载前不需要正文，由前端在 boot 时自己初始化空文档，
+    // 省掉 ready 之后一次 setMarkdown("") 的脚本往返（Windows 外壳使用）。
+    void startBlank();
     void newDocument();
     void setBaseDir(const std::string &dir);
     // 页面读权限授权根（mac=NSHomeDirectory / win=%USERPROFILE%）：壳在创建

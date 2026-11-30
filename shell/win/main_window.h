@@ -125,6 +125,8 @@ private:
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     std::string pending_path_;
+    // 下一次 load_page 是否为空白启动：WebHostView 据此注入 MOTE_START_BLANK
+    bool blank_load_ = false;
     std::unique_ptr<WebHostView> host_;
     std::unique_ptr<ShellHost> shell_;
     std::unique_ptr<mote::EditorController> controller_;
