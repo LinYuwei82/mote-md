@@ -4,7 +4,7 @@
 
 ## 功能
 
-按当前实际已实现的能力（macOS 与 Windows 原生外壳均已实机验收并发布至 1.0.35；Windows 上快捷键把 `Cmd` 换成 `Ctrl`）：
+按当前实际已实现的能力（macOS 与 Windows 原生外壳均已实机验收；当前线上 Windows 为 1.0.36、macOS 为 1.0.35；Windows 上快捷键把 `Cmd` 换成 `Ctrl`）：
 
 - **所见即所得块编辑**：正文按空行切块，点击某块即就地显示该块的 Markdown 原文，其余块保持排版效果；离开该块后按原文重新渲染。
 - **上下方向键跨块**：光标在块首/块尾时，`↑`/`↓` 移到相邻块，并按原光标的横向位置落到目标块的首行/末行；块内逐行移动、表格 `Tab` 与 `Shift+方向键` 保持原生行为。
@@ -118,8 +118,8 @@ powershell -ExecutionPolicy Bypass -File packaging\build_installer.ps1
 | Windows 安装包（exe，可选） | `mote/mote-<version>-win64-setup.exe` |
 
 ```bash
-BUILD=<seq> bash tools/package/package_macos.sh --dmg   # seq = tag 序号；签名 + 公证 + DMG
-BUILD=<seq> bash tools/release/publish_macos.sh         # 公证门禁 → EdDSA 签名 → appcast + manifest.json → 上传 → 线上校验
+MOTE_BUILD=<seq> bash tools/package/package_macos.sh --dmg   # seq = tag 序号；签名 + 公证 + DMG
+MOTE_BUILD=<seq> bash tools/release/publish_macos.sh         # 公证门禁 → EdDSA 签名 → appcast + manifest.json → 上传 → 线上校验
 ```
 
 发布脚本会自动检测 `docs/release-notes-<版本>.html`：存在就上传到
@@ -147,8 +147,8 @@ python3 tools/release/release_tag.py create --version <x.y.z> --push   # 自动�
 ```
 
 CI 用 `release_tag.py parse --ensure-latest` 解析 tag 并注入 `MOTE_BUILD`；GitHub Actions
-手动触发「Windows 发布」时必须显式填写 build。手动打包/发布时要显式传 `MOTE_BUILD=<seq>`
-或 `BUILD=<seq>`，保证清单、二进制与 tag 序号一致；不传时脚本会用 `tools/release/gen_build.py`
+手动触发「Windows 发布」时必须显式填写 build。手动打包/发布时要显式传构建号——macOS 用
+`MOTE_BUILD=<seq>`，Windows 用 `BUILD=<seq>`——保证清单、二进制与 tag 序号一致；不传时脚本会用 `tools/release/gen_build.py`
 兜底生成，仅供本地试打包，不能当作正式发布号。
 
 - 产物定位：绿色包默认取 `dist/Mote-<版本>-win64-portable.zip`，不存在时回落 `dist/Mote*.zip`（含打包脚本默认的 `dist/Mote-Windows.zip`）；安装包自动找 `dist/Mote-Setup-*.exe`（也可用 `ZIP_PATH` / `SETUP_PATH` 显式指定）。
@@ -219,7 +219,7 @@ macOS 用 `Cmd`；Windows 把 `Cmd` 换成 `Ctrl`（`Option` 换成 `Alt`）。
 - **链接跳转**：`Cmd+Click` 外部链接（http/https/mailto）与相对路径的 `.md`；**锚点链接**（`#标题`）按 GitHub 风格的 slug 在文档内跳转（中文保留、去标点、空格转 `-`，重名标题依次加 `-1`、`-2`），未命中时状态栏提示「未找到对应标题」；**图片**按 `img` 渲染，没有 `<a>` 包裹，`Cmd+Click` 不触发任何跳转（相对路径图片仍按文档目录正常显示与导出内嵌）。
 - **导出 HTML 是「网页快照」**：单文件、无外部依赖、无脚本；导出后不提供任何交互（链接仍可点，但任务复选框是静态图形）。
 - **导出能力两端已实现**：macOS 与 Windows 的 PDF、HTML 导出均已实现并验收；macOS 的 PDF 按 Typora 样张对齐版式与分页（表格铺满正文宽、代码块不跨页），Windows 的分页切点由 Chromium 决定。
-- **更新链路的已知边界**：`0.3.5` 启动即崩，只能手动重新下载新版本；当前双平台均为 1.0.35（`build` = 32，tag `v1.0.35+32`，两端同号），`0.3.10` 与 `1.0.3`–`1.0.32` 的 OSS 包已清理（1.0.32 全套归档在 GitHub Release `v1.0.32+29`），升级路径不再逐一冒烟；**1.0.4 的 macOS 包曾因缺 Sparkle.framework（DMG 750 KB）导致应用内更新退回浏览器下载**，该残缺包已从 OSS 删除，且 `MOTE_RELEASE_BUILD=ON` + 打包/发布脚本多层门禁硬拦截缺 framework 的产物，后续不会再出现同类包；干净状态与带 quarantine 的首次安装已在 macOS 手工验证，但尚无自动化覆盖，断网/下载中断仍未验证（Windows 现在会对可重试错误自动重试 3 次）；Windows 安装版静默安装并自动重启，绿色版下载校验后提示、自动退出并打开所在目录，由用户解压覆盖。
+- **更新链路的已知边界**：`0.3.5` 启动即崩，只能手动重新下载新版本；当前线上 macOS 为 1.0.35（`build` = 32，tag `v1.0.35+32`）、Windows 为 1.0.36（`build` = 33，tag `v1.0.36+33`，与 1.0.35 功能一致的重新打包），两端不再强制同号；`0.3.10` 与 `1.0.3`–`1.0.32` 的 OSS 包已清理（1.0.32 全套归档在 GitHub Release `v1.0.32+29`），升级路径不再逐一冒烟；**1.0.4 的 macOS 包曾因缺 Sparkle.framework（DMG 750 KB）导致应用内更新退回浏览器下载**，该残缺包已从 OSS 删除，且 `MOTE_RELEASE_BUILD=ON` + 打包/发布脚本多层门禁硬拦截缺 framework 的产物，后续不会再出现同类包；干净状态与带 quarantine 的首次安装已在 macOS 手工验证，但尚无自动化覆盖，断网/下载中断仍未验证（Windows 现在会对可重试错误自动重试 3 次）；Windows 安装版静默安装并自动重启，绿色版下载校验后提示、自动退出并打开所在目录，由用户解压覆盖。
 - **OSS 已迁至深圳**：2026-11-26 备案通过后从香港迁到华南1（深圳）桶 `xiaotu-update-sz`，`dl.xiaotu.online` 域名与对象键不变，已安装客户端无需改动；旧香港桶已清空删除。
 - **任务复选框的复制**：复制处理器剔除隐藏标记；脚本用 `DataTransfer` 走产品同一条 `copy` 处理逻辑验证，真实 `Cmd+C` 写入系统剪贴板的最终结果仍需人工确认。
 - 目录在源码模式下隐藏；正在编辑的块在重排前标题高亮可能滞后一帧。
@@ -236,6 +236,7 @@ core/                    无平台 API 的共享核心
   command_table          菜单唯一来源
   inject_chunks          大文档分片切分（UTF-8 安全）
 modules/update/          更新清单解析、版本比较与升级判定（两端共用，不碰网络）
+modules/win_encoding/    UTF-8 ↔ wide / 路径 / 控制台代码页（POSIX 有等价实现，实际 Windows 使用）
 shell/mac/               AppKit + WKWebView：窗口、菜单、对话框、PDF/HTML、拖放、更新检查
 shell/win/               Win32 + WebView2：窗口、菜单、对话框、拖放、PDF/HTML、更新检查
 resources/
@@ -249,6 +250,8 @@ resources/
   Sparkle.framework      macOS 更新框架（构建时拷进 bundle，已 gitignore）
 packaging/               Inno Setup 配置、公证 entitlements、nginx 与证书续期脚本
 tools/release/           发布脚本：清单生成与签名、双平台发布、官网同步、guard 校验
+tools/editor/            前端分片拼接（split_editor.py）与纯函数/事件级测试
+tools/package/           双平台打包脚本（macOS 签名/公证/DMG、Windows 绿色包）
 icon-design/             应用图标设计稿与导出脚本（fonts/ 与 __pycache__/ 不入库）
 docs/                    架构、设计与验收文档
 screenshots/             文档引用的截图
@@ -264,14 +267,15 @@ VERSION.txt              版本号唯一来源（单行 x.y.z）
 - [docs/发布工作流.md](docs/发布工作流.md)：从打包到 OSS 上线、补发说明页、凭据位置与验收命令
 - [docs/OSS-发布布局.md](docs/OSS-发布布局.md)：三个产品在 OSS 上的对象布局、缓存策略与体积
 - [docs/更新清单Schema-v2.md](docs/更新清单Schema-v2.md)：manifest.json 字段、验签规则与 `resign` 用法
-- [docs/release-notes-1.0.35.html](docs/release-notes-1.0.35.html) / [.md](docs/release-notes-1.0.35.md)：当前版本发布说明；其余历史版本见 `docs/release-notes-*`
+- [docs/release-notes-1.0.36.html](docs/release-notes-1.0.36.html) / [.md](docs/release-notes-1.0.36.md)：当前 Windows 1.0.36 重打包说明（macOS 最新仍为 1.0.35）
+- [docs/release-notes-1.0.35.html](docs/release-notes-1.0.35.html) / [.md](docs/release-notes-1.0.35.md)：1.0.35 发布说明；其余历史版本见 `docs/release-notes-*`
 - [docs/release-notes-1.0.4.html](docs/release-notes-1.0.4.html)：1.0.4 发布说明（Windows 编码识别、构建号修正）
 - [docs/release-notes-1.0.3.html](docs/release-notes-1.0.3.html) / [1.0.2](docs/release-notes-1.0.2.html) / [1.0.1](docs/release-notes-1.0.1.html) / [1.0.0](docs/release-notes-1.0.0.html)：1.0 各版发布说明
 - [docs/release-notes-0.3.9.md](docs/release-notes-0.3.9.md) / [docs/release-notes-0.3.10.md](docs/release-notes-0.3.10.md)：0.3.x 近期版本发行说明（Windows 应用内更新、新图标）
-- [docs/REBUILD-GUIDE.md](docs/REBUILD-GUIDE.md)：复刻技术手册（含当前构建、坑清单 P1–P43）
+- [docs/REBUILD-GUIDE.md](docs/REBUILD-GUIDE.md)：复刻技术手册（历史归档；顶部有当前做法摘要，含坑清单 P1–P43）
 - [docs/回滚Runbook.md](docs/回滚Runbook.md)：清单 / appcast / 整版本回退的紧急操作
 - [packaging/PACKAGING.md](packaging/PACKAGING.md)：打包、产物与验收记录（含 Qt 时代历史数据，当前命令以本节与脚本为准）
-- [docs/WEBVIEW-ARCHITECTURE.md](docs/WEBVIEW-ARCHITECTURE.md)：分层、消息协议、按键链路与前端块模型
+- [docs/WEBVIEW-ARCHITECTURE.md](docs/WEBVIEW-ARCHITECTURE.md)：历史归档（Qt 时代路径已过时；块模型、消息协议与按键链路仍有效）
 - [docs/COLLAB.md](docs/COLLAB.md)：macOS + Windows 双机协作（clone、分工、冲突、Windows 环境）
 - [tools/preflight.sh](tools/preflight.sh)：本机自检（仓库状态 → 独立目录构建 → macOS 启动冒烟）
 - [docs/DECISIONS.md](docs/DECISIONS.md)：架构与交互的决策记录（接手前先读）

@@ -516,6 +516,10 @@ win32 关于对话框的版权/链接行用 `SYSLINK` 控件，加 `SS_CENTER` �
 
 ## 14. 最小骨架（示意，不是可直接编译的完整实现）
 
+> 下面 14.1 的 `:/web/...` / qrc 读法是 Qt 时代示意。当前实现从 bundle 资源读取：
+> macOS 为 `Contents/Resources/web/`，Windows 为 exe 同级 `web/`，代码见
+> `shell/mac/web_host_view_page.inc` 与 `shell/win/web_host_view_page.inc`；不要按 qrc 路径实现。
+
 ### 14.1 页面组装与加载
 
 ```cpp

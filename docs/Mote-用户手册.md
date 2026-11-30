@@ -1,6 +1,6 @@
 # Mote 用户手册
 
-> **Mote v1.0.35** · macOS / Windows 双平台 · 最后更新 2026-11-29
+> **Mote v1.0.36（Windows）/ v1.0.35（macOS）** · 双平台 · 最后更新 2026-11-30
 > C++20 原生薄外壳 + 系统 WebView 的 Markdown 查看 / 编辑器。macOS 用 AppKit + WKWebView，Windows 用 Win32 + WebView2。前端零框架、无打包器（构建期按清单拼成单文件），不含 Electron 运行时。
 
 ---
@@ -37,7 +37,7 @@
 从官方下载页获取最新版本：
 
 - **macOS**：macOS 14+ · Apple Silicon（M 系列）· [下载 .dmg](https://dl.xiaotu.online/mote/mote-1.0.35-macos-arm64.dmg)
-- **Windows**：Windows 10/11 · 64 位 · 下载安装包（setup.exe）或绿色版（zip）
+- **Windows**：Windows 10/11 · 64 位 · [安装版 setup.exe](https://dl.xiaotu.online/mote/mote-1.0.36-win64-setup.exe) / [绿色版 zip](https://dl.xiaotu.online/mote/mote-1.0.36-win64-portable.zip)
 
 Windows 首次安装时，若系统缺少 WebView2 Runtime，安装包会显示一个可选的 WebView2 安装任务（默认勾选），随 Mote 一起自动安装，无需手动下载。
 
@@ -585,4 +585,4 @@ Mote 已通过 Apple 公证（Notarized Developer ID）。macOS 14+ 在 Gatekeep
 
 ---
 
-**Mote · v1.0.35 用户手册 · © 2026**
+**Mote · v1.0.36（Windows）/ v1.0.35（macOS）用户手册 · © 2026**
