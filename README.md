@@ -153,7 +153,7 @@ CI 用 `release_tag.py parse --ensure-latest` 解析 tag 并注入 `MOTE_BUILD`�
 
 - 产物定位：绿色包默认取 `dist/Mote-<版本>-win64-portable.zip`，不存在时回落 `dist/Mote*.zip`（含打包脚本默认的 `dist/Mote-Windows.zip`）；安装包自动找 `dist/Mote-Setup-*.exe`（也可用 `ZIP_PATH` / `SETUP_PATH` 显式指定）。
 - 正式发布必须显式传 `BUILD=<seq>`（seq = tag 序号，与 Windows 构建时的 `-DMOTE_BUILD` 相同）：清单 `build` 比安装包新会让客户端反复提示同一版本。
-- 官网与下载页统一由 `web/` 维护：ECS 用 `deploy_site.sh` 发布正式站；独立 OSS 桶 `xiaotu-site-sz` 用 `publish_site_oss.sh` 发布 `pre.xiaotu.online` 预览镜像。旧的单页 `site/index.html` 与 `publish_site.ps1` 已退役，`dl.xiaotu.online` 根路径只做跳转，不再承载页面。
+- 官网与下载页统一由独立仓库 **site**（默认与 mote 同级）维护：mote 里的 `deploy_site.sh` 读取 `../site` 发布 ECS 正式站；独立 OSS 桶 `xiaotu-site-sz` 用 `publish_site_oss.sh` 发布 `pre.xiaotu.online` 预览镜像（可用 `SITE_DIR=/path/to/site` 指定检出位置）。旧的单页站点与 `publish_site.ps1` 已退役，`dl.xiaotu.online` 根路径只做跳转，不再承载页面。
 - 版本号只改仓库根的 `VERSION.txt`（单行 `x.y.z`），各发布脚本与 CMake 都从那里读。
 - 发布说明页：把 `docs/release-notes-<版本>.html` 放进仓库即可，macOS 与 Windows 发布脚本都会自动上传并写进清单 `notes_url`，客户端弹窗据此显示「查看完整更新说明…」。要指向外部页面时用 `NOTES_URL`（绝对地址）覆盖，此时脚本不再上传本地文件；缺页则不写该字段，老清单与老客户端都不受影响。已发布版本可用 `tools/release/manifest_v2.py resign --notes-url <地址>` 补发，无需重新打包。
 - Sparkle 2 强制 EdDSA：私钥在发布机 `~/.config/mote-updates/`，公钥写进 `Info.plist` 的 `SUPublicEDKey`，都不随仓库分发。
@@ -164,21 +164,22 @@ CI 用 `release_tag.py parse --ensure-latest` 解析 tag 并注入 `MOTE_BUILD`�
 
 ### 官网（xiaotu.online）
 
-官网是 `web/` 下的多页静态站（首页、三款产品页、下载页、文档页、隐私页、404、sitemap 与 robots）。备案（粤ICP备2026190345）已通过，正式站托管在 ECS 的 nginx 上；独立 OSS 桶 `xiaotu-site-sz` 作为 `pre.xiaotu.online` 的预览镜像：
+官网是独立仓库 **site** 下的多页静态站（首页、三款产品页、下载页、文档页、隐私页、404、sitemap 与 robots），默认检出在 mote 同级目录。备案（粤ICP备2026190345）已通过，正式站托管在 ECS 的 nginx 上；独立 OSS 桶 `xiaotu-site-sz` 作为 `pre.xiaotu.online` 的预览镜像。mote 里的发布脚本通过 `SITE_DIR`（默认 `../site`）定位站点源码：
 
 ```bash
-bash tools/release/deploy_site.sh                    # rsync web/ → ECS:/var/www/xiaotu
-bash tools/release/publish_site_oss.sh               # 同步 web/ → OSS 桶 xiaotu-site-sz（pre 预览镜像）
+bash tools/release/deploy_site.sh                    # rsync ../site → ECS:/var/www/xiaotu
+bash tools/release/publish_site_oss.sh               # 同步 ../site → OSS 桶 xiaotu-site-sz（pre 预览镜像）
 bash packaging/renew_site_cert.sh                # 续期 pre 域名证书并更新到 OSS
 SKIP_LINK_CHECK=1 bash tools/release/deploy_site.sh  # 跳过死链门禁（不推荐）
 DEPLOY_HOST=user@host bash tools/release/deploy_site.sh
+SITE_DIR=/path/to/site bash tools/release/deploy_site.sh  # 站点仓库不在默认位置时
 ```
 
 - 发布前做本地完整性检查（入口页、下载页、样式、脚本、图标）与死链门禁：页面里指向 `dl.xiaotu.online` 的下载链接必须全部 200，否则直接失败。
-- 页面里的版本号、体积、SHA256 与下载地址由 `python3 tools/render_download.py` 从三份 `manifest.json` 渲染；发布前用 `--check` 比对，避免手抄值过期（站点脚本运行时也会做同样的校准，静态值只是兜底）。
-- 同步用 `rsync -az --delete`，远端站点目录与 `web/` 完全一致；发布后校验入口页、下载页与静态资源都在。
+- 页面里的版本号、体积、SHA256 与下载地址由 `python3 tools/render_download.py` 从三份 `manifest.json` 渲染（默认扫描 `../site`，可用 `MOTE_SITE_DIR` 覆盖）；发布前用 `--check` 比对，避免手抄值过期（站点脚本运行时也会做同样的校准，静态值只是兜底）。
+- 同步用 `rsync -az --delete`，远端站点目录与 site 完全一致；发布后校验入口页、下载页与静态资源都在。
 - 服务器侧只需一次配置：deploy 用户公钥、`/var/www/xiaotu` 属主、nginx 站点（[packaging/nginx-xiaotu.conf](packaging/nginx-xiaotu.conf)）。
-- 两个域名分工：`xiaotu.online` 放官网页面（`web/`），`dl.xiaotu.online` 放安装包、手册与更新清单（OSS），页面里的下载链接直接指向后者。
+- 两个域名分工：`xiaotu.online` 放官网页面（site），`dl.xiaotu.online` 放安装包、手册与更新清单（OSS），页面里的下载链接直接指向后者。
 - OSS 镜像依赖桶级 `SupportSubDir=true`，否则 `/xiaotu/`、`/download/` 会回落到首页；`publish_site_oss.sh` 会自动写入该配置。
 - `pre` 的证书由 `renew_site_cert.sh` 走 HTTP-01 续期（挑战文件写入 OSS 桶），本机由 `~/Library/LaunchAgents/online.xiaotu.site-cert.plist` 每月 1 日 04:17 触发。
 
@@ -248,12 +249,13 @@ resources/
   Sparkle.framework      macOS 更新框架（构建时拷进 bundle，已 gitignore）
 packaging/               Inno Setup 配置、公证 entitlements、nginx 与证书续期脚本
 tools/release/           发布脚本：清单生成与签名、双平台发布、官网同步、guard 校验
-web/                     官网静态站（xiaotu.online 的唯一来源，deploy_site.sh 同步到 ECS）
 icon-design/             应用图标设计稿与导出脚本（fonts/ 与 __pycache__/ 不入库）
 docs/                    架构、设计与验收文档
 screenshots/             文档引用的截图
 VERSION.txt              版本号唯一来源（单行 x.y.z）
 ```
+
+> 官网静态站已拆到独立仓库 **site**（默认与 mote 同级）；mote 的 `tools/release/deploy_site.sh`、`publish_site_oss.sh` 与 `tools/render_download.py` 通过 `SITE_DIR` / `MOTE_SITE_DIR`（默认 `../site`）读取它。
 
 ## 文档
 

@@ -228,8 +228,8 @@ https://xiaotu.online/                      # ECS 正式站（已启用 HTTPS）
 | `dev_card_cpp/tools/release/publish_windows.ps1` | `devcard/devcard-<ver>-win64-setup.exe`、`devcard/devcard-<ver>-win64-portable.zip`、`devcard/updates/stable/manifest.json`、`devcard/release-notes-<ver>.html`（存在时） |
 | `mote/tools/release/publish_macos.sh` | `mote/mote-<ver>-macos-arm64.dmg`、`mote/updates/stable/appcast.xml`、`mote/updates/stable/manifest.json`、`mote/release-notes-<ver>.html`（存在时） |
 | `mote/tools/release/publish_windows.sh`（或 `.ps1`） | `mote/mote-<ver>-win64-portable.zip`、`mote/mote-<ver>-win64-setup.exe`（存在时）、`mote/updates/stable/manifest.json`、`mote/release-notes-<ver>.html`（存在时） |
-| `mote/tools/release/publish_site_oss.sh` | 本地 `web/` 的 21 个文件 → `xiaotu-site-sz` 桶 |
-| `mote/tools/release/deploy_site.sh` | 本地 `web/` 的 21 个文件 → ECS `/var/www/xiaotu` |
+| `mote/tools/release/publish_site_oss.sh` | 独立仓库 `site` 的 21 个文件 → `xiaotu-site-sz` 桶 |
+| `mote/tools/release/deploy_site.sh` | 独立仓库 `site` 的 21 个文件 → ECS `/var/www/xiaotu` |
 | 手工 | `<product>/manual.pdf`、README 等 |
 
 > **小兔 Windows 发布路径选择**：2026-11-19 新增 `publish_windows.ps1` 后，Windows 构建机有两条路：
@@ -272,7 +272,7 @@ mote/tools/release/publish_macos.sh
 mote/tools/release/publish_windows.sh
 mote/tools/release/publish_windows.ps1                 # Windows 机器上执行
 
-# 官网
+# 官网（源码在独立仓库 site，默认检出在 mote 同级；SITE_DIR 可覆盖）
 bash mote/tools/release/publish_site_oss.sh            # → pre.xiaotu.online
 bash mote/tools/release/deploy_site.sh                 # → xiaotu.online（ECS）
 

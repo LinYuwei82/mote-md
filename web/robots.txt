@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://xiaotu.online/sitemap.xml

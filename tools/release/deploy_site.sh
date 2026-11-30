@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 把 web/ 同步到 ECS 的站点目录（https://xiaotu.online 的源）。
+# 把官网静态站（独立仓库 site）同步到 ECS 的站点目录（https://xiaotu.online 的源）。
 #
 # 只发布静态页面：不涉及 OSS 上的安装包、手册与更新清单（那些仍由
 # tools/release/publish_*.sh 负责）。
@@ -22,9 +22,17 @@ PORT="${DEPLOY_PORT:-22}"
 SKIP_LINK_CHECK="${SKIP_LINK_CHECK:-0}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SOURCE="$REPO_ROOT/web/"
+# 官网页面已拆到独立仓库 site（默认与 mote 同级），可用 SITE_DIR 指向其它检出位置。
+SITE_DIR="${SITE_DIR:-$REPO_ROOT/../site}"
+SOURCE="$SITE_DIR/"
 
-# ---- ① 本地完整性：缺任何一个都说明 web/ 被改动过，先停下 ----
+[ -f "$SOURCE/index.html" ] || {
+    echo "找不到站点源：$SOURCE/index.html" >&2
+    echo "  官网源码在独立仓库 site；用 SITE_DIR=/path/to/site 指定检出位置" >&2
+    exit 1
+}
+
+# ---- ① 本地完整性：缺任何一个都说明站点源被改动过，先停下 ----
 required=(index.html download/index.html 404.html assets/css/site.css assets/js/site.js
     assets/img/favicon.png sitemap.xml robots.txt)
 for f in "${required[@]}"; do
@@ -65,7 +73,7 @@ if ! ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$PORT" "$HOST" 'true' 2>/dev/
     exit 1
 fi
 
-# ---- ④ 同步：--delete 让远端与 web/ 完全一致（站点目录只放站点文件）----
+# ---- ④ 同步：--delete 让远端与站点源完全一致（站点目录只放站点文件）----
 echo "===== 同步 $SOURCE → $HOST:$TARGET"
 rsync -az --delete \
     --exclude '.DS_Store' \

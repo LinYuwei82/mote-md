@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 把 web/ 整站发布到 OSS 静态站桶（备案前的公网镜像）。
+# 把官网静态站（独立仓库 site）整站发布到 OSS 静态站桶（备案前的公网镜像）。
 #
 # 与 dl.xiaotu.online 使用的更新桶完全分开：这里只放网页，不碰安装包、
 # 手册和更新清单；安装包仍由 publish_macos.sh / publish_windows.sh 发布。
@@ -32,9 +32,15 @@ SITE_ENDPOINT="${SITE_ENDPOINT:-https://oss-cn-shenzhen.aliyuncs.com}"
 SITE_PUBLIC_URL="${SITE_PUBLIC_URL:-https://$SITE_BUCKET.oss-cn-shenzhen.aliyuncs.com}"
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-SOURCE="$REPO_ROOT/web"
+# 官网页面已拆到独立仓库 site（默认与 mote 同级），可用 SITE_DIR 指向其它检出位置。
+SITE_DIR="${SITE_DIR:-$REPO_ROOT/../site}"
+SOURCE="$SITE_DIR"
 
-[ -f "$SOURCE/index.html" ] || { echo "找不到 $SOURCE/index.html" >&2; exit 1; }
+[ -f "$SOURCE/index.html" ] || {
+    echo "找不到站点源：$SOURCE/index.html" >&2
+    echo "  官网源码在独立仓库 site；用 SITE_DIR=/path/to/site 指定检出位置" >&2
+    exit 1
+}
 [ -f "$SOURCE/404.html" ] || { echo "找不到 $SOURCE/404.html" >&2; exit 1; }
 [ -f "$OSS_ENV_FILE" ] || { echo "找不到凭据文件 $OSS_ENV_FILE" >&2; exit 1; }
 

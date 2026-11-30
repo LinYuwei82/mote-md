@@ -8,16 +8,18 @@ data-manifest 锚点的页面，站点脚本 site.js 运行时仍会做同样的
 这里只是让静态 HTML 本身也是最新的。
 
 用法：
-    python3 tools/render_download.py                 # 渲染 web/ 下所有带锚点的页面
+    python3 tools/render_download.py                 # 渲染站点仓库里所有带锚点的页面
     python3 tools/render_download.py --check         # 只比对，不一致退出 1（适合 CI / 发布前）
-    python3 tools/render_download.py web/download/index.html
+    python3 tools/render_download.py ../site/download/index.html
     python3 tools/render_download.py --manifest-dir dist   # 离线：读 dist/{product}.json
 
+站点源码在独立仓库 site（默认与 mote 同级），可用环境变量 MOTE_SITE_DIR 覆盖。
 清单地址默认 https://dl.xiaotu.online/<product>/updates/stable/manifest.json。
 """
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -25,9 +27,11 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# 官网静态站已拆到独立仓库 site（默认与 mote 同级）。
+SITE_ROOT = Path(os.environ.get("MOTE_SITE_DIR") or (ROOT.parent / "site")).resolve()
 PRODUCTS = ("mote", "xiaotu", "devcard")
 
-# 与 web/assets/js/site.js 的 SOURCES 保持一致
+# 与 site/assets/js/site.js 的 SOURCES 保持一致
 SOURCES = {
     "mote-mac": ("mote", "macos", "dmg"),
     "mote-win-setup": ("mote", "windows", "setup"),
@@ -159,13 +163,13 @@ def render_text(text, manifests):
 def discover_pages(explicit):
     if explicit:
         return [Path(item).resolve() for item in explicit]
-    return [path for path in sorted((ROOT / "web").rglob("*.html"))
+    return [path for path in sorted(SITE_ROOT.rglob("*.html"))
             if 'data-manifest="' in path.read_text(encoding="utf-8")]
 
 
 def main():
     parser = argparse.ArgumentParser(description="按更新清单渲染下载页版本信息")
-    parser.add_argument("pages", nargs="*", help="要渲染的 HTML（默认：web/ 下所有带 data-manifest 的页面）")
+    parser.add_argument("pages", nargs="*", help="要渲染的 HTML（默认：站点仓库里所有带 data-manifest 的页面）")
     parser.add_argument("--base-url", default="https://dl.xiaotu.online", help="清单根地址")
     parser.add_argument("--manifest-dir", help="离线模式：从这里读取 {product}.json")
     parser.add_argument("--check", action="store_true", help="只比对不写入，有差异时退出码 1")
@@ -182,7 +186,7 @@ def main():
         original = path.read_text(encoding="utf-8")
         rendered, changes = render_text(original, manifests)
         if not changes:
-            print(f"一致  {path.relative_to(ROOT)}")
+            print(f"一致  {path.relative_to(SITE_ROOT)}")
             continue
         total_changes += len(changes)
         printed = set()
@@ -190,7 +194,7 @@ def main():
             if (key, field) in printed:
                 continue
             printed.add((key, field))
-            print(f"差异  {path.relative_to(ROOT)}:{line}  {key}  {field}")
+            print(f"差异  {path.relative_to(SITE_ROOT)}:{line}  {key}  {field}")
         if not args.check:
             path.write_text(rendered, encoding="utf-8")
 
