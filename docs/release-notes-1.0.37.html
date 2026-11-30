@@ -1,0 +1,95 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Mote 1.0.37 发布说明</title><style>
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+     max-width:720px;margin:40px auto;padding:0 20px;line-height:1.7;color:#222}
+h1{border-bottom:2px solid #eee;padding-bottom:8px}
+h2{margin-top:1.5em;color:#111}
+table{border-collapse:collapse;width:100%;margin:1em 0}
+th,td{border:1px solid #ddd;padding:8px 12px;text-align:left}
+th{background:#f6f8fa}
+code{background:#f0f0f0;padding:1px 6px;border-radius:3px;font-size:.9em}
+pre{background:#f6f8fa;padding:12px 16px;border-radius:6px;overflow-x:auto}
+pre code{background:none;padding:0}
+blockquote{border-left:4px solid #ddd;margin:1em 0;padding:0 16px;color:#666}
+</style></head><body><h2>Mote 1.0.37</h2>
+<h3>说明</h3>
+<p>本次为启动性能优化版本，重点缩短 Windows 端热启动与冷启动时间；不改变产品行为，已有文档、配置与数据不受影响。macOS 同步发布同版本，共享前端改动，行为不变。</p>
+<h3>更新内容</h3>
+<ul>
+<li><strong>字体与 mermaid 改为稳定外部文件</strong>：启动/换页不再把 276 KB 字体 base64 成 369 KB 内联进页面，也不再每次按进程号复制 3.3 MB 的 <code>mermaid.min.js</code>；改在临时目录使用带文件大小与修改时间的稳定副本，页面通过绝对 <code>file://</code> 地址引用。预览页面体积由约 893 KB 降至约 524 KB。</li>
+<li><strong>空白文档快路径</strong>：Windows 空白启动时由页面在 boot 阶段直接初始化空文档，去掉前端 <code>ready</code> 之后原生再下发一次 <code>setMarkdown("")</code> 的脚本往返。</li>
+<li><strong>启动链路诊断打点</strong>：新增 <code>MOTE_PERF=1</code> 时可用的分段耗时日志，默认关闭，不影响正常使用。</li>
+</ul>
+<h3>实测（Windows 11 / i5-12600K / WebView2 158）</h3>
+<p>同一时段 A/B 中位数：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>1.0.36</th>
+<th>1.0.37</th>
+<th>变化</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>热启动（n=7）</td>
+<td>340 ms</td>
+<td>297 ms</td>
+<td>-43 ms（-12.6%）</td>
+</tr>
+<tr>
+<td>冷启动（n=11）</td>
+<td>531 ms</td>
+<td>475 ms</td>
+<td>-56 ms（-10.5%）</td>
+</tr>
+</tbody>
+</table>
+<p>冷启动受内存清理与后台负载影响，单次波动较大；表中为同一时段中位数。</p>
+<h3>下载</h3>
+<table>
+<thead>
+<tr>
+<th>平台</th>
+<th>文件</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>macOS (Apple Silicon)</td>
+<td><code>mote-1.0.37-macos-arm64.dmg</code></td>
+<td>已签名并公证</td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><code>mote-1.0.37-win64-setup.exe</code></td>
+<td>安装版</td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><code>mote-1.0.37-win64-portable.zip</code></td>
+<td>免安装绿色版</td>
+</tr>
+</tbody>
+</table>
+<h3>校验</h3>
+<p>SHA256：</p>
+<pre><code class="language-text">mote-1.0.37-macos-arm64.dmg
+eda3e97c3cb7aa1fceacd0e5f47bbe18e6624578c028689156e235247eb5b195
+
+mote-1.0.37-win64-portable.zip
+1e1344c11b6ec181db9e1dbf0d7f6ce71787605cf1c2bb31cb7646c755da1d85
+
+mote-1.0.37-win64-setup.exe
+fc24d496e18a54781f2a3e524b5dec1f532dc6a73a7c9496d4391aa263526014
+</code></pre>
+<p>macOS / Linux 校验：</p>
+<pre><code class="language-bash">shasum -a 256 mote-1.0.37-macos-arm64.dmg
+</code></pre>
+<p>Windows（PowerShell）校验：</p>
+<pre><code class="language-powershell">Get-FileHash .\mote-1.0.37-win64-portable.zip -Algorithm SHA256
+Get-FileHash .\mote-1.0.37-win64-setup.exe -Algorithm SHA256
+</code></pre>
+<h3>更新策略</h3>
+<p>本次为普通更新，非强制；灰度 100%。</p></body></html>
