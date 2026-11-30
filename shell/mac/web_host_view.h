@@ -14,6 +14,10 @@
 @property(nonatomic, copy) BOOL (^canAcceptFileDrop)(NSArray<NSString *> *paths);
 @property(nonatomic, copy) BOOL (^performFileDrop)(NSArray<NSString *> *paths);
 
+// 菜单/响应链的复制剪切兜底：跨块选区的原生选区是折叠的，WebKit 会判成
+// 「没有可复制内容」。返回 YES 表示已由页面算内容并写过剪贴板。
+@property(nonatomic, copy) BOOL (^crossSelectionClipboard)(BOOL cut);
+
 // directory 为空表示未命名文档：临时页面落在系统临时目录
 - (void)loadEditorPageInDirectory:(NSString *)directory;
 - (void)evaluateJavaScript:(NSString *)script;

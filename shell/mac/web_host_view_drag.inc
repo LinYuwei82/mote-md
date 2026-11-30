@@ -12,6 +12,13 @@ static NSArray<NSString *> *MoteDraggedPaths(id<NSDraggingInfo> sender)
     return paths;
 }
 
+// WKWebView 在响应链上实现了标准编辑动作，但 SDK 头文件未声明这些 selector；
+// 显式声明一下，才能在被重写的方法里通过 [super ...] 调回 WebKit 的默认实现。
+@interface WKWebView (MoteEditingActions)
+- (void)copy:(id)sender;
+- (void)cut:(id)sender;
+@end
+
 // WKWebView 自己实现了拖放目标；判定/处理交给宿主的 block，
 // 不接管时退回系统默认行为（页面内拖选文字等）。
 @interface MoteWKWebView : WKWebView
@@ -53,6 +60,22 @@ static NSArray<NSString *> *MoteDraggedPaths(id<NSDraggingInfo> sender)
     if (paths.count > 0 && self.host.performFileDrop && self.host.performFileDrop(paths))
         return YES;
     return [super performDragOperation:sender];
+}
+
+// 编辑菜单已改回标准 selector（保存面板才能收到 Cmd+V），菜单点击不再经过
+// performCommand 的跨块选区分支，这里在响应链上补同一条兜底。
+- (void)copy:(id)sender
+{
+    if (self.host.crossSelectionClipboard && self.host.crossSelectionClipboard(NO))
+        return;
+    [super copy:sender];
+}
+
+- (void)cut:(id)sender
+{
+    if (self.host.crossSelectionClipboard && self.host.crossSelectionClipboard(YES))
+        return;
+    [super cut:sender];
 }
 
 @end

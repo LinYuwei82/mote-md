@@ -39,6 +39,15 @@
 
     _shell = std::make_unique<ShellHost>(self);
     _controller = std::make_unique<mote::EditorController>(*_shell);
+    // 编辑菜单走标准 selector 后，菜单点击也由响应链送到 WebView；
+    // 跨块选区仍按原来口径：页面算内容、外壳写剪贴板。
+    host.crossSelectionClipboard = ^BOOL(BOOL cut) {
+        MoteMainWindow *strongSelf = weakSelf;
+        if (!strongSelf || !strongSelf->_controller->crossSelection())
+            return NO;
+        strongSelf->_controller->clipboardCommand(cut ? "cut" : "copy");
+        return YES;
+    };
     // 换目录免重载：页面读作用域一次性授权 home（见 web_host_view.mm），
     // 根内打开不同目录的文档不再重走整页导航。清空即回退旧行为。
     _controller->setReadAccessRoot(NSHomeDirectory().UTF8String ?: "");

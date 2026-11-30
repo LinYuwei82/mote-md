@@ -63,6 +63,25 @@ NSString *TitleOf(const mote::CommandSpec &spec)
     return [NSString stringWithUTF8String:spec.title.c_str()];
 }
 
+// 剪切/复制/粘贴/全选必须用 AppKit 标准 selector + nil target：保存面板由系统的
+// openAndSavePanelService（独立 XPC 进程）承载，只有响应链会把命令转发进面板；
+// 菜单项若钉死自定义 target，系统面板里的文件名输入框就收不到 Cmd+V。
+SEL StandardEditAction(mote::CommandId id)
+{
+    switch (id) {
+    case mote::CommandId::Cut:
+        return @selector(cut:);
+    case mote::CommandId::Copy:
+        return @selector(copy:);
+    case mote::CommandId::Paste:
+        return @selector(paste:);
+    case mote::CommandId::SelectAll:
+        return @selector(selectAll:);
+    default:
+        return nil;
+    }
+}
+
 } // namespace
 
 BOOL MoteShortcutToKeyEquivalent(NSString *shortcut, NSString **key,
@@ -165,10 +184,12 @@ NSMenu *MoteBuildMainMenu(id commandTarget, SEL commandAction)
             const mote::CommandSpec *spec = mote::findCommand(id);
             if (!spec)
                 continue;
+            // 标准编辑动作交给响应链（见 StandardEditAction 注释），其余命令仍走自定义入口
+            const SEL standardEdit = StandardEditAction(id);
             NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:TitleOf(*spec)
-                                                         action:commandAction
+                                                         action:standardEdit ?: commandAction
                                                   keyEquivalent:@""];
-            item.target = commandTarget;
+            item.target = standardEdit ? nil : commandTarget;
             item.tag = static_cast<NSInteger>(id);
             if (!spec->shortcuts.empty()) {
                 NSString *key = nil;
