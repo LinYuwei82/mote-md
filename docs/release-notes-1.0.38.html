@@ -1,0 +1,68 @@
+<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Mote 1.0.38 发布说明</title><style>
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+     max-width:720px;margin:40px auto;padding:0 20px;line-height:1.7;color:#222}
+h1{border-bottom:2px solid #eee;padding-bottom:8px}
+h2{margin-top:1.5em;color:#111}
+table{border-collapse:collapse;width:100%;margin:1em 0}
+th,td{border:1px solid #ddd;padding:8px 12px;text-align:left}
+th{background:#f6f8fa}
+code{background:#f0f0f0;padding:1px 6px;border-radius:3px;font-size:.9em}
+pre{background:#f6f8fa;padding:12px 16px;border-radius:6px;overflow-x:auto}
+pre code{background:none;padding:0}
+blockquote{border-left:4px solid #ddd;margin:1em 0;padding:0 16px;color:#666}
+</style></head><body><h2>Mote 1.0.38</h2>
+<h3>说明</h3>
+<p>本次为 macOS 交互修复版本：修复在「另存为」等系统文件对话框里无法用 <code>Command + V</code> 粘贴文件名的问题。不改变文档内容、格式与保存结果，Windows 端行为不变，两端同步发布同版本。</p>
+<h3>更新内容</h3>
+<ul>
+<li><strong>保存对话框支持粘贴文件名</strong>：剪切/复制/粘贴/全选四个编辑菜单项改回 AppKit 标准响应链分发。系统保存面板由 <code>openAndSavePanelService</code> 独立进程承载，原先固定在自定义 target 上的转发到不了面板的文件名输入框，菜单里的标准编辑命令因此全部落空。</li>
+<li><strong>同一修复覆盖复制与全选</strong>：保存对话框中 <code>Command + C</code>、<code>Command + A</code> 也一并恢复正常。</li>
+<li><strong>编辑器行为不变</strong>：正文内的快捷键仍由键盘监视器优先处理；跨块选区的复制/剪切继续由页面算内容、外壳写剪贴板，菜单点击路径也保持原样。</li>
+</ul>
+<h3>下载</h3>
+<table>
+<thead>
+<tr>
+<th>平台</th>
+<th>文件</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>macOS (Apple Silicon)</td>
+<td><code>mote-1.0.38-macos-arm64.dmg</code></td>
+<td>已签名并公证</td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><code>mote-1.0.38-win64-setup.exe</code></td>
+<td>安装版</td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><code>mote-1.0.38-win64-portable.zip</code></td>
+<td>免安装绿色版</td>
+</tr>
+</tbody>
+</table>
+<h3>校验</h3>
+<p>SHA256：</p>
+<pre><code class="language-text">mote-1.0.38-macos-arm64.dmg
+7c06812c5e3ed2c30c212922fd08e19f3f37a76c816aaa2ec059ceb84b6b13fe
+
+mote-1.0.38-win64-portable.zip
+668267e548e7f588a95f28937f57773dec7d90ca6dc234ea0fd5a66fbd5440af
+
+mote-1.0.38-win64-setup.exe
+51138af8166b0bf63e3edef591bb8d6d38e3bd6fd04ac035111d8ee7fbcc96f8
+</code></pre>
+<p>macOS / Linux 校验：</p>
+<pre><code class="language-bash">shasum -a 256 mote-1.0.38-macos-arm64.dmg
+</code></pre>
+<p>Windows（PowerShell）校验：</p>
+<pre><code class="language-powershell">Get-FileHash .\mote-1.0.38-win64-portable.zip -Algorithm SHA256
+Get-FileHash .\mote-1.0.38-win64-setup.exe -Algorithm SHA256
+</code></pre>
+<h3>更新策略</h3>
+<p>本次为普通更新，非强制；灰度 100%。</p></body></html>
