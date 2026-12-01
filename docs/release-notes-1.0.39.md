@@ -22,3 +22,24 @@
 ### 更新策略
 
 本次为普通更新，非强制；灰度 100%。
+
+### 校验
+
+SHA256：
+
+```text
+mote-1.0.39-macos-arm64.dmg
+b80e002a1086c196184a7bd30f512008d0c5dd9fd28a1ad5854ea5f6eb691b48
+
+mote-1.0.39-win64-portable.zip
+41638c7a91027aea391f923298e2336d4e468fbe5ca92298289bd60daeb106d0
+
+mote-1.0.39-win64-setup.exe
+1b930a52a063deb867c1f5f0dc8af7454698bc396a2e319f6b28a2967629baa0
+```
+
+macOS / Linux 校验：
+
+```bash
+shasum -a 256 mote-1.0.39-macos-arm64.dmg
+```
