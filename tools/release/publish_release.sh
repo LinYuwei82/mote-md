@@ -78,10 +78,13 @@ case "$PRODUCT_KEY" in
     OSS_DIR="mote"
     TAG_PREFIX="mote"
     VERSION_FILE="VERSION.txt"
+    # Windows 便携包必须带版本号：dist/Mote-Windows.zip 是不带版本的旧命名，
+    # 残留在 dist/ 时会被误当成当前版本上传（1.0.39 曾因此把 1.0.38 的包
+    # 盖上 1.0.39 的文件名）。本地没有带版本号的包时从 OSS 回源。
     ATT_SRC=(
       "dist/Mote-macOS-native-{V}.dmg"
       "dist/Mote-Setup-{V}.exe"
-      "dist/Mote-Windows.zip"
+      "dist/mote-{V}-win64-portable.zip"
     )
     ATT_DST=(
       "mote-{V}-macos-arm64.dmg"

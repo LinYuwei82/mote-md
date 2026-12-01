@@ -29,7 +29,7 @@ VERSION = "1.0.7"
 ATTACHMENTS = [
     f"dist/Mote-macOS-native-{VERSION}.dmg",
     f"dist/Mote-Setup-{VERSION}.exe",
-    "dist/Mote-Windows.zip",
+    f"dist/mote-{VERSION}-win64-portable.zip",
 ]
 
 IS_DARWIN = sys.platform == "darwin"
