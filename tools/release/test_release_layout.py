@@ -3,8 +3,8 @@
 
 覆盖：
 - 打包 / 发布脚本的规范路径存在，旧路径与旧名不再出现；
-- 打包脚本缺省调用 gen_build.py，并显式开启 <PREFIX>_RELEASE_BUILD；
-- 发布脚本按约定链路确定构建号（CMakeCache / 绿色包 exe / gen_build.py）；
+- 打包脚本缺省从项目根 BUILD.txt 读构建号，并显式开启 <PREFIX>_RELEASE_BUILD；
+- 发布脚本按约定链路确定构建号（环境变量 / 本项目根 BUILD.txt）；
 - 根 CMakeLists 的严格开关、开发占位值与 unset 语义；
 - 三仓共享的 gen_build.py 哈希一致（与 sync_guard.sh 对齐）；
 - 共享脚本的 .sha256 台账与仓库内文件哈希一致；
@@ -35,8 +35,8 @@ PACKAGE_SCRIPTS = [
 ]
 # 每个发布脚本里必须出现的构建号来源标记
 PUBLISH_SCRIPTS = {
-    "tools/release/publish_macos.sh": ["gen_build.py"],
-    "tools/release/publish_windows.sh": ["gen_build.py"],
+    "tools/release/publish_macos.sh": ["BUILD.txt"],
+    "tools/release/publish_windows.sh": ["BUILD.txt"],
     "tools/release/publish_windows.ps1": ["CMakeCache", "MOTE_BUILD="],
 }
 LEGACY_PATHS = [
@@ -103,7 +103,7 @@ def test_no_legacy_references() -> None:
 def test_packaging() -> None:
     for rel in PACKAGE_SCRIPTS:
         text = read(rel)
-        check("gen_build.py" in text, f"{rel} 未调用 gen_build.py 兜底构建号")
+        check("BUILD.txt" in text, f"{rel} 未从项目根 BUILD.txt 读取构建号")
         check(f"-D{PREFIX}_RELEASE_BUILD=ON" in text,
               f"{rel} 未显式开启 -D{PREFIX}_RELEASE_BUILD=ON")
 

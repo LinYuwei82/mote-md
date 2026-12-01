@@ -3,7 +3,7 @@
 
 覆盖：
 - 无 tag 时拒绝并提示，且不自动创建 tag；
-- 多个 v<版本>+<seq> tag 时选序号最大的；
+- 多个 <project>-v<版本>+<build> tag 时选 build 最大的；
 - 显式 TAG 优先于自动选择；
 - 显式 TAG 不存在时拒绝，且不创建该 tag；
 - 已存在的 tag 复用，DRY_RUN 下不推送、不触网。
@@ -91,31 +91,31 @@ class PublishReleaseTagTest(unittest.TestCase):
     def test_missing_tag_rejected(self) -> None:
         result = self._run()
         self.assertEqual(result.returncode, 2, result.stderr)
-        self.assertIn(f"找不到 v{VERSION}+* tag", result.stderr)
+        self.assertIn(f"找不到 mote-v{VERSION}+* tag", result.stderr)
         # 不自动造 tag
         self.assertEqual(self._tags(), [])
 
     def test_picks_highest_sequence_tag(self) -> None:
         for seq in (1, 3, 2):
-            self._git("tag", f"v{VERSION}+{seq}")
+            self._git("tag", f"mote-v{VERSION}+{seq}")
         result = self._run()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn(f"tag v{VERSION}+3", result.stdout)
+        self.assertIn(f"tag mote-v{VERSION}+3", result.stdout)
 
     def test_explicit_tag_used(self) -> None:
-        result = self._run({"TAG": f"v{VERSION}+9"})
-        self.assertIn(f"tag v{VERSION}+9", result.stdout)
+        result = self._run({"TAG": f"mote-v{VERSION}+9"})
+        self.assertIn(f"tag mote-v{VERSION}+9", result.stdout)
 
     def test_explicit_missing_tag_rejected(self) -> None:
         self._make_attachments()
-        tag = f"v{VERSION}+9"
+        tag = f"mote-v{VERSION}+9"
         result = self._run({"TAG": tag})
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("不存在", result.stderr)
         self.assertNotIn(tag, self._tags())
 
     def test_existing_tag_reused_without_network(self) -> None:
-        self._git("tag", f"v{VERSION}+1")
+        self._git("tag", f"mote-v{VERSION}+1")
         self._make_attachments()
         bin_dir = self.root / "bin"
         bin_dir.mkdir()

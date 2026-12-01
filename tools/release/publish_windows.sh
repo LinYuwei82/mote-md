@@ -34,23 +34,28 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
-VERSION="${VERSION:-$(tr -d '[:space:]' < VERSION.txt)}"
-[ -n "$VERSION" ] || { echo "无法确定 VERSION" >&2; exit 1; }
+VERSION_SOURCE="$REPO_ROOT/VERSION.txt"
+VERSION="${VERSION:-$(tr -d '[:space:]' < "$VERSION_SOURCE")}"
+[ -n "$VERSION" ] || { echo "无法确定 VERSION（$VERSION_SOURCE）" >&2; exit 1; }
+echo "项目：mote"
+echo "版本来源：$VERSION_SOURCE = $VERSION"
 
 CHANNEL="${CHANNEL:-stable}"
 case "$CHANNEL" in stable|beta) ;; *) echo "CHANNEL 必须是 stable/beta" >&2; exit 2 ;; esac
 
-# 构建号：CI 由 release tag 解析传入（build = tag 序号，可为 1 位）；
-# 本地缺省时用 gen_build.py 生成（year*10^12 + git_count，仅开发用）。
-# 用户显式传 BUILD 时优先使用（兼容手动指定场景）。
+# 构建号：CI 由发布 tag 解析后通过 BUILD 传入；本地缺省时只读本项目根 BUILD.txt，
+# 不再从 git 计数或线上清单推算（2026-12-01 起三项目各自计数）。
+BUILD_FILE="$REPO_ROOT/BUILD.txt"
 if [ -n "${BUILD:-}" ]; then
   [[ "$BUILD" =~ ^[0-9]+$ ]] || { echo "用户显式传的 BUILD 非法：${BUILD}" >&2; exit 1; }
+  BUILD_SOURCE="BUILD 环境变量"
 else
-  BUILD="$(python3 "$REPO_ROOT/tools/release/gen_build.py" \
-    --product mote --repo-root "$REPO_ROOT")" || {
-    echo "gen_build.py 失败，无法生成构建号" >&2; exit 1; }
-  echo "build：${BUILD}（来源 gen_build.py）"
+  [ -f "$BUILD_FILE" ] || { echo "找不到构建号来源：$BUILD_FILE" >&2; exit 1; }
+  BUILD="$(tr -d '[:space:]' < "$BUILD_FILE")"
+  [[ "$BUILD" =~ ^[0-9]+$ ]] || { echo "BUILD.txt 必须是纯数字：${BUILD}" >&2; exit 1; }
+  BUILD_SOURCE="$BUILD_FILE"
 fi
+echo "构建来源：$BUILD_SOURCE = $BUILD"
 
 CDN_DOMAIN="${CDN_DOMAIN:-https://dl.xiaotu.online}"
 PRODUCT_DIR="${PRODUCT_DIR:-mote}"

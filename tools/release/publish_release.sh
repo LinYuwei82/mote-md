@@ -58,6 +58,7 @@ case "$PRODUCT_KEY" in
     GH_REPO="LinYuwei82/xiaotu-inventory"
     GITEE_OWNER="lin-yuwei168"; GITEE_REPO="xiaotu-inventory"
     OSS_DIR="xiaotu"
+    TAG_PREFIX="xiaotu"
     VERSION_FILE="VERSION.txt"
     ATT_SRC=(
       "dist/xiaotu-inventory-{V}.dmg"
@@ -75,6 +76,7 @@ case "$PRODUCT_KEY" in
     GH_REPO="LinYuwei82/mote-md"
     GITEE_OWNER="lin-yuwei168"; GITEE_REPO="mote-md"
     OSS_DIR="mote"
+    TAG_PREFIX="mote"
     VERSION_FILE="VERSION.txt"
     ATT_SRC=(
       "dist/Mote-macOS-native-{V}.dmg"
@@ -92,6 +94,7 @@ case "$PRODUCT_KEY" in
     GH_REPO="LinYuwei82/dev_card_cpp"
     GITEE_OWNER="lin-yuwei168"; GITEE_REPO="dev_card_cpp"
     OSS_DIR="devcard"
+    TAG_PREFIX="devcard"
     VERSION_FILE="VERSION.txt"
     ATT_SRC=(
       "dist/DevCard-{V}-macos-arm64.dmg"
@@ -112,10 +115,10 @@ esac
 VERSION="$(tr -d '[:space:]' < "$VERSION_FILE")"
 [ -n "$VERSION" ] || { echo "无法从 $VERSION_FILE 读取版本号" >&2; exit 1; }
 if [ -z "${TAG:-}" ]; then
-  # 发布号以 tag 为准：取当前版本最新的 v<semver>+<seq>
-  TAG="$(git tag -l "v${VERSION}+*" --sort=-v:refname | head -1)"
+  # 发布号以 tag 为准：取当前版本最新的 <project>-v<semver>+<build>
+  TAG="$(git tag -l "${TAG_PREFIX}-v${VERSION}+*" --sort=-v:refname | head -1)"
   [ -n "$TAG" ] || {
-    echo "找不到 v${VERSION}+* tag：请先执行 tools/release/release_tag.py create --push，或显式传 TAG=..." >&2
+    echo "找不到 ${TAG_PREFIX}-v${VERSION}+* tag：请先执行 tools/release/release_tag.py create --push，或显式传 TAG=..." >&2
     exit 2; }
 fi
 TITLE="${TITLE:-$PRODUCT_NAME $VERSION}"

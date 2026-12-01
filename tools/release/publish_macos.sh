@@ -38,22 +38,28 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$REPO_ROOT"
 
-VERSION="$(tr -d '[:space:]' < VERSION.txt)"
-[ -n "$VERSION" ] || { echo "无法从 VERSION.txt 读取版本号" >&2; exit 1; }
+VERSION_SOURCE="$REPO_ROOT/VERSION.txt"
+VERSION="$(tr -d '[:space:]' < "$VERSION_SOURCE")"
+[ -n "$VERSION" ] || { echo "无法从 $VERSION_SOURCE 读取版本号" >&2; exit 1; }
+echo "项目：mote"
+echo "版本来源：$VERSION_SOURCE = $VERSION"
 
 # 构建号：纯数字、单调递增。必须与 package_macos.sh 构建时注入 Info.plist 的值一致，
 # 否则客户端 Sparkle 版本比较 / 自研清单 build 比对会出问题。
-# 正式发布：build 取 tag v<semver>+<seq> 的序号（从 1 起，无固定基数），应显式传 MOTE_BUILD=<seq>。
-# 未传 MOTE_BUILD 时用 gen_build.py 兜底（year*10^12 + git_count），仅供本地试打包，不可作为正式发布号。
+# 计数来源单一化（2026-12-01 起）：正式发布显式传 MOTE_BUILD；
+# 未传时只读本项目根 BUILD.txt，不再从 git 计数或线上清单推算。
+BUILD_FILE="$REPO_ROOT/BUILD.txt"
 if [ -n "${MOTE_BUILD:-}" ]; then
   BUILD="$MOTE_BUILD"
+  BUILD_SOURCE="MOTE_BUILD 环境变量"
   [[ "$BUILD" =~ ^[0-9]+$ ]] || { echo "MOTE_BUILD 必须是纯数字：$BUILD" >&2; exit 1; }
 else
-  BUILD="$(python3 "$REPO_ROOT/tools/release/gen_build.py" \
-    --product mote --repo-root "$REPO_ROOT")" || {
-    echo "gen_build.py 失败，无法生成构建号" >&2; exit 1; }
+  [ -f "$BUILD_FILE" ] || { echo "找不到构建号来源：$BUILD_FILE" >&2; exit 1; }
+  BUILD="$(tr -d '[:space:]' < "$BUILD_FILE")"
+  BUILD_SOURCE="$BUILD_FILE"
+  [[ "$BUILD" =~ ^[0-9]+$ ]] || { echo "BUILD.txt 必须是纯数字：$BUILD" >&2; exit 1; }
 fi
-echo "版本/构建号：${VERSION} / ${BUILD}"
+echo "构建来源：$BUILD_SOURCE = $BUILD"
 
 DMG_PATH="${DMG_PATH:-$REPO_ROOT/dist/Mote-macOS-native-$VERSION.dmg}"
 [ -f "$DMG_PATH" ] || { echo "DMG 不存在：$DMG_PATH" >&2; exit 1; }

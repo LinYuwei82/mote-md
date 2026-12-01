@@ -26,23 +26,23 @@ function Fail([string]$message) {
 
 if (-not $SkipBuild) {
     Write-Host "[1/6] 构建原生 Release"
+    $versionSource = Join-Path $root "VERSION.txt"
+    $buildFile = Join-Path $root "BUILD.txt"
+    if (-not (Test-Path -LiteralPath $versionSource)) { Fail "找不到版本来源：$versionSource" }
+    $repoVersion = (Get-Content -LiteralPath $versionSource -Raw).Trim()
+    Write-Host "项目：mote"
+    Write-Host "版本来源：$versionSource = $repoVersion"
     if ([string]::IsNullOrWhiteSpace($Build)) {
-        # 正式发布应显式传 -Build <tag 序号>（build = seq，从 1 起，无固定基数）；
-        # 未传时用 gen_build.py 兜底，仅供本地试打包。
-        $py = Get-Command python -ErrorAction SilentlyContinue
-        if (-not $py) { $py = Get-Command python3 -ErrorAction SilentlyContinue }
-        if (-not $py) { Fail "找不到 python（gen_build.py 需要）；可改用 -Build 显式指定构建号" }
-        $genOut = (& $py.Source (Join-Path $root "tools\release\gen_build.py") `
-            --product mote --repo-root $root 2>&1 | Select-Object -Last 1)
-        if ($LASTEXITCODE -ne 0 -or "$genOut" -notmatch '^\d+$') {
-            Fail "gen_build.py 失败：$genOut（可改用 -Build 显式指定构建号）"
-        }
-        $Build = "$genOut".Trim()
-        Write-Host "构建号：$Build（来源 gen_build.py）"
+        # 计数来源单一化（2026-12-01 起）：只读本项目根 BUILD.txt，不读其他项目/全局位置
+        if (-not (Test-Path -LiteralPath $buildFile)) { Fail "找不到构建号来源：$buildFile" }
+        $Build = (Get-Content -LiteralPath $buildFile -Raw).Trim()
+        if ($Build -notmatch '^\d+$') { Fail "BUILD.txt 必须是纯数字：$Build（$buildFile）" }
+        $buildSource = $buildFile
     } else {
         if ($Build -notmatch '^\d+$') { Fail "非法构建号：$Build（应为纯数字）" }
-        Write-Host "构建号：$Build（来源 -Build）"
+        $buildSource = "-Build 参数"
     }
+    Write-Host "构建来源：$buildSource = $Build"
     # -DMOTE_RELEASE_BUILD=ON：发布态门禁（占位构建号 / 缺 Sparkle 等直接 FATAL）
     cmake -S (Join-Path $root "native") --preset windows-release `
         -DMOTE_BUILD="$Build" -DMOTE_RELEASE_BUILD=ON | Out-Host

@@ -1,7 +1,7 @@
 # OSS 发布布局（安装包 / 更新清单 / 手册 / 官网）
 
 > 更新日期：2026-11-30（末尾更新 2026-11-30：Windows 端 1.0.36+33 重打包发布，功能与 1.0.35 一致；macOS 仍为 1.0.35+32。此前 2026-11-29：线上快照刷新为 Mote 1.0.35+32——1.0.34 启动改为空白文档，1.0.35 块间距缩减四分之一；1.0.34/1.0.35 发布后未再清理历史包。发布实操教训见《发布工作流》，CI stamp `/INCLUDE` 加固自 1.0.31 起持续验证「✓ 构建号一致」）
-> **当前发布口径**：正式发布从 tag `v<semver>+<seq>` 触发，`build = seq`（从 1 起，无固定基数）；下面带日期的版本号与构建号是发布当时的快照，最新值以线上 `manifest.json` 为准。
+> **当前发布口径**：正式发布从 tag `<project>-v<semver>+<build>` 触发（project ∈ `mote` / `xiaotu` / `devcard`），版本读本项目根 `VERSION.txt`、构建号读本项目根 `BUILD.txt`，三个项目各自递增、互不联动；下面带日期的版本号与构建号是发布当时的快照，最新值以线上 `manifest.json` 为准。
 > 数据来源：`oss://xiaotu-update-sz`、`oss://xiaotu-site-sz` 线上对象与元数据实测
 > 适用仓库：`xiaotu-inventory`、`dev_card_cpp`、`mote`
 >

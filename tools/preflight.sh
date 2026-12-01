@@ -61,10 +61,15 @@ if ! command -v python3 >/dev/null 2>&1; then
     red "找不到 python3：生成 build 号需要 Python 3"
     exit 1
 fi
-# 发布门禁要求显式 build 号；冒烟用离线模式，不依赖线上清单
-BUILD_NUM="$(python3 "$ROOT/tools/release/gen_build.py" --product mote --repo-root "$ROOT" --offline)" \
-    || { red "生成 build 号失败"; exit 1; }
-info "构建号：$BUILD_NUM"
+# 发布门禁要求显式 build 号；冒烟直接从本项目根 BUILD.txt 读取（2026-12-01 起，
+# 不再用 gen_build.py 从 git 计数或线上清单推算）
+BUILD_FILE="$ROOT/BUILD.txt"
+[ -f "$BUILD_FILE" ] || { red "找不到构建号来源：$BUILD_FILE"; exit 1; }
+BUILD_NUM="$(tr -d '[:space:]' < "$BUILD_FILE")"
+case "$BUILD_NUM" in
+    *[!0-9]*|"") red "BUILD.txt 必须是纯数字：$BUILD_NUM"; exit 1 ;;
+esac
+info "构建来源：$BUILD_FILE = $BUILD_NUM"
 (
     # -DMOTE_RELEASE_BUILD=ON：Sparkle.framework 缺失时 FATAL_ERROR，
     # 防止残缺产物（2026-11-19 mote 1.0.4 即因此重发）

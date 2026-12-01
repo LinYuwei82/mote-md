@@ -88,20 +88,34 @@ mkdir -p "$DIST_DIR"
 echo "==> 2/${TOTAL} cmake + build (Release)"
 # 构建号：纯数字、单调递增。CMake 接收 -DMOTE_BUILD，注入 Info.plist CFBundleVersion，
 # 与 CFBundleShortVersionString（= VERSION.txt）分离——符合 Sparkle 2.7+ 规范。
-# 2026-11-20 起与小兔 / DevCard 一致：正式发布显式传 MOTE_BUILD=<tag 序号>（build = seq，从 1 起，无固定基数）；
-# 未给时用 gen_build.py 兜底，仅供本地试打包。
+# 计数来源单一化（2026-12-01 起）：版本只读本项目根 VERSION.txt，构建号只读本项目根
+# BUILD.txt；MOTE_BUILD 显式传入时以传入值为准并打印来源。禁止跨项目回退。
 BUILD_NUMBER="${MOTE_BUILD:-}"
+VERSION_SOURCE="$ROOT/VERSION.txt"
+BUILD_FILE="$ROOT/BUILD.txt"
+[ -f "$VERSION_SOURCE" ] || { echo "找不到版本来源：$VERSION_SOURCE" >&2; exit 1; }
+VERSION_PATH_OK="$(python3 - "$ROOT" "$VERSION_SOURCE" <<'PY'
+import os, sys
+root, path = os.path.realpath(sys.argv[1]), os.path.realpath(sys.argv[2])
+print(1 if path == root or path.startswith(root + os.sep) else 0)
+PY
+)"
+[ "$VERSION_PATH_OK" = "1" ] || {
+  echo "版本来源不在项目根目录内：$VERSION_SOURCE（项目根 $ROOT）" >&2; exit 1; }
+REPO_VERSION="$(tr -d '[:space:]' < "$VERSION_SOURCE")"
+[ -n "$REPO_VERSION" ] || { echo "版本文件为空：$VERSION_SOURCE" >&2; exit 1; }
+echo "项目：mote"
+echo "版本来源：$VERSION_SOURCE = $REPO_VERSION"
 BUILD_SOURCE="MOTE_BUILD 环境变量"
 if [ -z "$BUILD_NUMBER" ]; then
-  BUILD_NUMBER="$(python3 "$ROOT/tools/release/gen_build.py" \
-    --product mote --repo-root "$ROOT")" \
-    || { echo "gen_build.py 失败，无法生成构建号" >&2; exit 1; }
-  BUILD_SOURCE="gen_build.py"
+  [ -f "$BUILD_FILE" ] || { echo "找不到构建号来源：$BUILD_FILE" >&2; exit 1; }
+  BUILD_NUMBER="$(tr -d '[:space:]' < "$BUILD_FILE")"
+  BUILD_SOURCE="$BUILD_FILE"
 fi
 case "$BUILD_NUMBER" in
   *[!0-9]*|"") echo "错误：MOTE_BUILD 必须是纯数字：$BUILD_NUMBER" >&2; exit 1 ;;
 esac
-echo "构建号：${BUILD_NUMBER}（来源 ${BUILD_SOURCE}）"
+echo "构建来源：${BUILD_SOURCE} = ${BUILD_NUMBER}"
 
 # MOTE_RELEASE_BUILD=ON：发布构建门禁——MOTE_BUILD 不能是占位值，且
 # resources/Sparkle.framework 缺失时 FATAL_ERROR，防止最终 DMG 缺自动更新 framework
@@ -117,6 +131,10 @@ APP_PATH="$BUILD_DIR/${APP_NAME}.app"
 # VERSION.txt 填好），脚本里不再另存一份版本号。
 APP_VERSION="$(plutil -extract CFBundleShortVersionString raw "$APP_PATH/Contents/Info.plist")"
 [ -n "$APP_VERSION" ] || { echo "错误：无法从 $APP_PATH 读取版本号"; exit 1; }
+# 版本来源单一化：产物版本必须等于项目根 VERSION.txt，防止环境或缓存带入别的版本
+[ "$APP_VERSION" = "$REPO_VERSION" ] || {
+    echo "错误：产物版本 $APP_VERSION ≠ $VERSION_SOURCE 的 $REPO_VERSION" >&2
+    exit 1; }
 DMG_PATH="$DIST_DIR/${PKG_NAME}-${APP_VERSION}.dmg"
 
 echo "==> 3/${TOTAL} 检查依赖：不应链接 Qt"
