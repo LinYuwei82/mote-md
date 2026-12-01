@@ -1,0 +1,51 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+     max-width:720px;margin:40px auto;padding:0 20px;line-height:1.7;color:#222}
+h1{border-bottom:2px solid #eee;padding-bottom:8px}
+h2{margin-top:1.5em;color:#111}
+table{border-collapse:collapse;width:100%;margin:1em 0}
+th,td{border:1px solid #ddd;padding:8px 12px;text-align:left}
+th{background:#f6f8fa}
+code{background:#f0f0f0;padding:1px 6px;border-radius:3px;font-size:.9em}
+pre{background:#f6f8fa;padding:12px 16px;border-radius:6px;overflow-x:auto}
+pre code{background:none;padding:0}
+blockquote{border-left:4px solid #ddd;margin:1em 0;padding:0 16px;color:#666}
+</style></head><body><h2>Mote 1.0.39</h2>
+<h3>说明</h3>
+<p>本次为 macOS 修复版本：修复在 Finder 中双击打开单个 Markdown 文档时，除目标文件窗口外还会多出一个「未命名」空白窗口的问题。Windows 端的文件打开机制不同，不存在该问题；两端同步发布同版本。</p>
+<h3>更新内容</h3>
+<ul>
+<li><strong>修复双击 .md 多开空白窗口</strong>：Finder 双击文档时，系统投递的打开事件可能早于应用启动完成。旧逻辑在启动时先无条件创建一个空白窗口，再处理预先收到的打开请求，于是目标文件被放进第二个窗口，出现「未命名」与目标文件两个窗口。</li>
+<li><strong>启动时合并待打开文档</strong>：现在把命令行文件与启动阶段收到的打开请求统一收集后处理：有文件时只创建对应的文档窗口，确实没有待打开文件时才进入空白文档。</li>
+<li><strong>过滤系统私有参数</strong>：忽略 LaunchServices 附带的 <code>-psn_...</code> 等启动参数，避免被误当成文件路径。</li>
+<li><strong>多窗口行为不变</strong>：应用运行中再次双击或拖入其他文档仍会新开窗口；同一路径已打开时激活既有窗口。</li>
+</ul>
+<h3>下载</h3>
+<table>
+<thead>
+<tr>
+<th>平台</th>
+<th>文件</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>macOS (Apple Silicon)</td>
+<td><code>mote-1.0.39-macos-arm64.dmg</code></td>
+<td>已签名并公证</td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><code>mote-1.0.39-win64-setup.exe</code></td>
+<td>安装版</td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><code>mote-1.0.39-win64-portable.zip</code></td>
+<td>免安装绿色版</td>
+</tr>
+</tbody>
+</table>
+<h3>更新策略</h3>
+<p>本次为普通更新，非强制；灰度 100%。</p></body></html>
