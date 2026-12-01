@@ -61,17 +61,26 @@ static NSString *MoteCanonicalPath(NSString *path)
     [self installKeyMonitor];
     self.launched = YES;
 
-    // 第一个命令行参数当作待打开文件：直接交给 init，避免先加载示例页
-    // 再换目录重载（两次完整页面解析）
+    // 冷启动时待打开的文档有两个来源：命令行参数（open -a 带文件路径）和
+    // LaunchServices 投递的 openFile（Finder 双击，可能早于本方法，攒在
+    // pendingPaths）。二者都算「启动即打开」：只能为它们建窗口，不能再建
+    // 空白窗口，否则会同时出现「未命名」和目标文件两个窗口。
+    NSMutableArray<NSString *> *startupPaths = [NSMutableArray array];
     NSArray<NSString *> *arguments = NSProcessInfo.processInfo.arguments;
-    NSString *pendingPath = arguments.count > 1 ? MoteCanonicalPath(arguments[1]) : nil;
-
-    [self openNewWindowWithPath:pendingPath];
-    mote::perfMark("mac:window_shown");
-    // delegate 设好之前收到的 openFile 会攒在 pendingPaths，这里补发
-    for (NSString *path in self.pendingPaths)
-        [self openRequestedPath:path];
+    if (arguments.count > 1 && ![arguments[1] hasPrefix:@"-"]) {
+        // LaunchServices 会附带 -psn_xxx 之类的私有参数，不是文件路径
+        [startupPaths addObject:MoteCanonicalPath(arguments[1])];
+    }
+    [startupPaths addObjectsFromArray:self.pendingPaths];
     self.pendingPaths = @[];
+
+    if (startupPaths.count == 0) {
+        [self openNewWindow];
+    } else {
+        for (NSString *path in startupPaths)
+            [self openRequestedPath:path];
+    }
+    mote::perfMark("mac:window_shown");
 
     // 在线更新：自研检查（OSS 上的 manifest.json）负责「有没有新版本」，
     // 用户确认后由 Sparkle 完成下载、验签与替换。启动后延迟一次 + 每 24 小时一次。
