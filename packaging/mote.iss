@@ -8,7 +8,9 @@
 ;  手工编译时必须自己传：ISCC.exe /DMyAppVersion=1.0.4 packaging\mote.iss
 ;
 ;  安装形态：按用户安装（LocalAppData），无需管理员；带卸载程序。
-;  .md 关联：独立 ProgID Mote.md + 可选接管默认程序，卸载时只清理自己写入的项。
+;  .md 关联：只注册独立 ProgID Mote.md 并写入「打开方式」列表（OpenWithProgids），
+;  不静默改写 UserChoice / UserChoiceLatest；默认程序由用户在系统设置里自行选择。
+;  卸载时清理本安装器写入的关联项（含旧版本遗留的无效写入）。
 ;  WebView2：可选任务，缺少运行时时联网下载官方 Evergreen 安装器并静默安装
 ;            （该安装器按机器安装，会请求一次管理员权限）。
 ; ============================================================
@@ -64,7 +66,7 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务："
-Name: "associatemd"; Description: "将 .md 文件关联到 Mote（接管当前默认程序）"; GroupDescription: "文件关联："
+Name: "associatemd"; Description: "将 .md 加入「打开方式」列表（不修改当前默认程序）"; GroupDescription: "文件关联："
 ; 运行时时不显示该任务；缺少时默认勾选，仍可由用户取消
 Name: "webview2"; Description: "安装 Microsoft Edge WebView2 Runtime（缺少时界面无法显示，需联网下载并请求管理员权限）"; GroupDescription: "运行组件："; Check: not IsWebView2Installed
 
@@ -93,8 +95,8 @@ Root: HKCU; Subkey: "Software\Classes\{#MyAppProgId}\shell\open"; ValueType: str
 Root: HKCU; Subkey: "Software\Classes\{#MyAppProgId}\shell\open"; ValueType: string; ValueName: "FriendlyAppName"; ValueData: "{#MyAppName}"; Tasks: associatemd
 Root: HKCU; Subkey: "Software\Classes\{#MyAppProgId}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: associatemd
 
-; ---- .md 默认程序（原默认值在 [Code] 里备份，卸载时按需还原）----
-Root: HKCU; Subkey: "Software\Classes\.md"; ValueType: string; ValueName: ""; ValueData: "{#MyAppProgId}"; Tasks: associatemd
+; ---- .md「打开方式」列表（只登记，不改默认程序）----
+; 默认程序由用户在「设置 → 默认应用」里选择；安装器不写 UserChoice。
 Root: HKCU; Subkey: "Software\Classes\.md\OpenWithProgids"; ValueType: string; ValueName: "{#MyAppProgId}"; ValueData: ""; Flags: uninsdeletevalue; Tasks: associatemd
 
 ; ---- 右键「用 Mote 打开」（不依赖默认程序，只在本扩展上增加菜单项）----
@@ -105,12 +107,12 @@ Root: HKCU; Subkey: "Software\Classes\SystemFileAssociations\.md\shell\Mote\comm
 [Code]
 const
   MdClassesKey = 'Software\Classes\.md';
-  BackupKey = 'Software\Mote\Installer';
-  // Windows 10/11 的「默认打开方式」缓存；存在时会优先于 Software\Classes
+  // 旧版（≤1.0.39）安装器把原默认值备份在这里；仅用于升级时还原一次
+  LegacyBackupKey = 'Software\Mote\Installer';
+  // Windows 10/11 的「打开方式」缓存；旧版安装器会静默改写它
   FileExtsKey = 'Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.md';
   UserChoiceLatestKey = FileExtsKey + '\UserChoiceLatest';
   UserChoiceLatestProgIdKey = UserChoiceLatestKey + '\ProgId';
-  UserChoiceKey = FileExtsKey + '\UserChoice';
   // SHChangeNotify 的事件/标志：关联变化 + 传 PIDL
   SHCNE_ASSOCCHANGED = $08000000;
   SHCNF_IDLIST = $0000;
@@ -121,7 +123,6 @@ procedure SHChangeNotify(wEventId: Integer; uFlags: Cardinal; dwItem1, dwItem2: 
   external 'SHChangeNotify@shell32.dll stdcall';
 
 var
-  BackupDone: Boolean;
   // 只有下载成功的安装器才允许执行，避免网络中断留下半截文件
   WebView2SetupReady: Boolean;
 
@@ -204,148 +205,79 @@ begin
          '{#MyAppUrl}', mbError, MB_OK);
 end;
 
-procedure BackupMdAssociation();
+// 旧版安装器（≤1.0.39）会静默改写 .md 的默认程序：写 Software\Classes\.md
+// 默认值，并写 FileExts\.md\UserChoiceLatest\ProgId。新版不再做这种写入，
+// 覆盖安装或卸载时把旧版留下的项还原/删除，避免用户以为默认程序仍被接管。
+// 只在当前值仍指向本程序时才动；用户后来手动换过默认程序的不碰。
+procedure CleanupLegacyAssociationWrites();
 var
   Current: String;
-  Hash: AnsiString;
+  Previous: String;
   Had: Cardinal;
-  HadUL: Cardinal;
-  HadUC: Cardinal;
 begin
-  if BackupDone then
-    Exit;
-  BackupDone := True;
-
-  // ---- Software\Classes\.md 的默认 ProgID ----
-  // 升级安装时已经指向本程序：保留首次安装记录的原值
-  if RegQueryStringValue(HKCU, MdClassesKey, '', Current) and (Current = '{#MyAppProgId}') then
+  // ---- FileExts\.md\UserChoiceLatest\ProgId ----
+  if RegQueryStringValue(HKCU, UserChoiceLatestProgIdKey, '', Current) and
+     (CompareText(Current, '{#MyAppProgId}') = 0) then
   begin
-    if not RegQueryDWordValue(HKCU, BackupKey, 'HadMdClass', Had) then
-      RegWriteDWordValue(HKCU, BackupKey, 'HadMdClass', 0);
-  end
-  else
-  begin
-    Had := 0;
-    if Current <> '' then
-    begin
-      Had := 1;
-      RegWriteStringValue(HKCU, BackupKey, 'MdClass', Current);
-    end;
-    RegWriteDWordValue(HKCU, BackupKey, 'HadMdClass', Had);
+    RegDeleteValue(HKCU, UserChoiceLatestProgIdKey, '');
+    RegDeleteKeyIfEmpty(HKCU, UserChoiceLatestProgIdKey);
+    RegDeleteKeyIfEmpty(HKCU, UserChoiceLatestKey);
   end;
 
-  // ---- FileExts\.md\UserChoiceLatest\ProgId（Win11 的默认程序缓存）----
-  // 该值存在时会优先于 Software\Classes，必须一并改写。
-  if RegQueryStringValue(HKCU, UserChoiceLatestProgIdKey, '', Current) and (Current = '{#MyAppProgId}') then
+  // ---- Software\Classes\.md 默认值 ----
+  // 有旧版备份就还原安装前的值，否则删除本程序写入的默认值。
+  if RegQueryStringValue(HKCU, MdClassesKey, '', Current) and
+     (CompareText(Current, '{#MyAppProgId}') = 0) then
   begin
-    if not RegQueryDWordValue(HKCU, BackupKey, 'HadUserChoiceLatest', HadUL) then
-      RegWriteDWordValue(HKCU, BackupKey, 'HadUserChoiceLatest', 0);
-  end
-  else
-  begin
-    HadUL := 0;
-    if Current <> '' then
-    begin
-      HadUL := 1;
-      RegWriteStringValue(HKCU, BackupKey, 'UserChoiceLatestProgId', Current);
-    end;
-    RegWriteDWordValue(HKCU, BackupKey, 'HadUserChoiceLatest', HadUL);
-    RegWriteStringValue(HKCU, UserChoiceLatestProgIdKey, '', '{#MyAppProgId}');
-  end;
-
-  // ---- FileExts\.md\UserChoice（Win10 带 Hash 的默认程序）----
-  // 只有删掉这个键，Software\Classes\.md 才会重新成为默认；先备份 ProgID 与 Hash。
-  if RegQueryStringValue(HKCU, UserChoiceKey, 'ProgId', Current) then
-  begin
-    if Current = '{#MyAppProgId}' then
-    begin
-      if not RegQueryDWordValue(HKCU, BackupKey, 'HadUserChoice', HadUC) then
-        RegWriteDWordValue(HKCU, BackupKey, 'HadUserChoice', 0);
-    end
+    if RegQueryDWordValue(HKCU, LegacyBackupKey, 'HadMdClass', Had) and (Had <> 0) and
+       RegQueryStringValue(HKCU, LegacyBackupKey, 'MdClass', Previous) then
+      RegWriteStringValue(HKCU, MdClassesKey, '', Previous)
     else
-    begin
-      RegWriteStringValue(HKCU, BackupKey, 'UserChoiceProgId', Current);
-      if RegQueryBinaryValue(HKCU, UserChoiceKey, 'Hash', Hash) then
-        RegWriteBinaryValue(HKCU, BackupKey, 'UserChoiceHash', Hash);
-      RegWriteDWordValue(HKCU, BackupKey, 'HadUserChoice', 1);
-      RegDeleteKeyIncludingSubkeys(HKCU, UserChoiceKey);
-    end;
-  end
-  else
-  begin
-    if not RegQueryDWordValue(HKCU, BackupKey, 'HadUserChoice', HadUC) then
-      RegWriteDWordValue(HKCU, BackupKey, 'HadUserChoice', 0);
+      RegDeleteValue(HKCU, MdClassesKey, '');
   end;
+
+  // 旧版备份只服务于上面两步；UserChoice 的 Hash 已失效，不做还原（也不写入）。
+  RegDeleteKeyIncludingSubkeys(HKCU, LegacyBackupKey);
+end;
+
+// 删除本安装器写入的全部关联项。卸载时做兜底（[Registry] 的 uninsdelete*
+// 已经处理过一遍）；升级时若用户取消勾选关联任务，也用它清掉上一版留下的项。
+procedure RemoveOwnedRegistration();
+begin
+  RegDeleteValue(HKCU, 'Software\Classes\.md\OpenWithProgids', '{#MyAppProgId}');
+  RegDeleteKeyIfEmpty(HKCU, 'Software\Classes\.md\OpenWithProgids');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\{#MyAppProgId}');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\SystemFileAssociations\.md\shell\Mote');
+  RegDeleteKeyIfEmpty(HKCU, 'Software\Classes\SystemFileAssociations\.md\shell');
+  RegDeleteKeyIfEmpty(HKCU, 'Software\Classes\SystemFileAssociations\.md');
+  RegDeleteKeyIfEmpty(HKCU, 'Software\Classes\SystemFileAssociations');
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  if (CurStep = ssInstall) and WizardIsTaskSelected('associatemd') then
-    BackupMdAssociation();
+  if CurStep = ssInstall then
+  begin
+    // 覆盖安装：先清掉旧版对默认程序的无效写入，再按新版只登记 ProgID
+    CleanupLegacyAssociationWrites();
+    // 用户这次不想要关联：把上一版写入的 ProgID / 打开方式一并清掉
+    if not WizardIsTaskSelected('associatemd') then
+      RemoveOwnedRegistration();
+  end;
   // 关联写完后通知资源管理器，让 .md 图标与右键菜单立即生效
   if (CurStep = ssPostInstall) and WizardIsTaskSelected('associatemd') then
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, 0, 0);
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-var
-  Current: String;
-  Previous: String;
-  Hash: AnsiString;
-  Had: Cardinal;
 begin
   if CurUninstallStep = usUninstall then
   begin
-    // ---- FileExts\.md\UserChoiceLatest\ProgId ----
-    // 只在自己仍是当前值时才处理；用户后来手动换过默认程序就不动
-    if RegQueryStringValue(HKCU, UserChoiceLatestProgIdKey, '', Current) and (Current = '{#MyAppProgId}') then
-    begin
-      if RegQueryDWordValue(HKCU, BackupKey, 'HadUserChoiceLatest', Had) and (Had <> 0)
-         and RegQueryStringValue(HKCU, BackupKey, 'UserChoiceLatestProgId', Previous) then
-        RegWriteStringValue(HKCU, UserChoiceLatestProgIdKey, '', Previous)
-      else
-      begin
-        RegDeleteValue(HKCU, UserChoiceLatestProgIdKey, '');
-        RegDeleteKeyIfEmpty(HKCU, UserChoiceLatestProgIdKey);
-        RegDeleteKeyIfEmpty(HKCU, UserChoiceLatestKey);
-      end;
-    end;
-
-    // ---- FileExts\.md\UserChoice ----
-    // 与上面一致：只有当前值仍指向本程序时才处理；用户后来换过默认程序就不碰。
-    // 写回 ProgID 失败时不写 Hash，避免留下 ProgID 与 Hash 不匹配的坏键。
-    if RegQueryStringValue(HKCU, UserChoiceKey, 'ProgId', Current) and (Current = '{#MyAppProgId}') then
-    begin
-      if RegQueryDWordValue(HKCU, BackupKey, 'HadUserChoice', Had) and (Had <> 0)
-         and RegQueryStringValue(HKCU, BackupKey, 'UserChoiceProgId', Previous) then
-      begin
-        if RegWriteStringValue(HKCU, UserChoiceKey, 'ProgId', Previous) then
-        begin
-          if RegQueryBinaryValue(HKCU, BackupKey, 'UserChoiceHash', Hash) then
-            RegWriteBinaryValue(HKCU, UserChoiceKey, 'Hash', Hash);
-        end;
-      end
-      else
-      begin
-        RegDeleteValue(HKCU, UserChoiceKey, 'ProgId');
-        RegDeleteKeyIfEmpty(HKCU, UserChoiceKey);
-      end;
-    end;
-
-    // ---- Software\Classes\.md 默认值 ----
-    // 优先还原到安装前的值；若原本没有默认值则删除本程序写入的值
-    if RegQueryStringValue(HKCU, MdClassesKey, '', Current) and (Current = '{#MyAppProgId}') then
-    begin
-      if RegQueryDWordValue(HKCU, BackupKey, 'HadMdClass', Had) and (Had <> 0)
-         and RegQueryStringValue(HKCU, BackupKey, 'MdClass', Previous) then
-        RegWriteStringValue(HKCU, MdClassesKey, '', Previous)
-      else
-        RegDeleteValue(HKCU, MdClassesKey, '');
-    end;
-
-    RegDeleteKeyIncludingSubkeys(HKCU, BackupKey);
-    RegDeleteKeyIfEmpty(HKCU, 'Software\Mote');
-    // 关联已还原，通知资源管理器刷新图标与右键菜单
+    // [Registry] 的 uninsdelete* 已处理大部分项；这里兜底清一遍，
+    // 并删除旧版遗留项与一次性引导标记（重装后能再次提示）。
+    RemoveOwnedRegistration();
+    CleanupLegacyAssociationWrites();
+    RegDeleteValue(HKCU, 'Software\Mote', 'MdAssociationGuideShown');
+    // 关联已清理，通知资源管理器刷新图标与右键菜单
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, 0, 0);
   end;
 end;

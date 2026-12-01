@@ -696,9 +696,9 @@ MSVC 产物在 `build\release\Mote.exe`，MinGW 在 `build\Mote.exe`。
 **W14 安装需要管理员权限**
 → `PrivilegesRequired=lowest` + `DefaultDirName={localappdata}\Programs\Mote`，按用户安装；`ArchitecturesAllowed=x64compatible`，`MinVersion=10.0`。
 
-**W15 `.md` 关联「设了但不生效」**
-Win10 的 `FileExts\.md\UserChoice`（带 `Hash`）优先级高于 `Software\Classes`；Win11 还有 `UserChoiceLatest\ProgId`。
-→ 安装时先备份这两个值，再删除/改写 `UserChoice`；卸载时只在当前值仍指向 `Mote.md` 时还原，用户后来换过默认程序就不要碰。写回 `ProgId` 失败时不要写 `Hash`，避免留下不匹配的坏键。
+**W15 `.md` 默认程序不要静默接管**
+Win10 的 `FileExts\.md\UserChoice`（带 `Hash`）优先级高于 `Software\Classes`；Win11 还有 `UserChoiceLatest\ProgId`。旧版安装器改写这些值并删除 `UserChoice`，但 `Hash` 无法可靠重算，结果是「设了但不生效」，卸载也容易留残留。
+→ 安装器只注册独立 ProgID `Mote.md` 并写入 `.md\OpenWithProgids`，**不写** `UserChoice` / `UserChoiceLatest` / `Software\Classes\.md` 默认值。默认程序交给用户在系统「默认应用」里选；首次启动检测到 `.md` 未指向 Mote 时提示一次（`HKCU\Software\Mote\MdAssociationGuideShown` 记录），并打开 `ms-settings:defaultapps`（Win10 用 `control.exe /name Microsoft.DefaultPrograms`）。覆盖安装/卸载时清理旧版写入的 `UserChoiceLatest\ProgId` 与 `.md` 默认值（有旧备份则还原，否则删除）。
 
 **W16 关联改了，图标与右键菜单不刷新**
 `ChangesAssociations=yes` 只管安装阶段。
