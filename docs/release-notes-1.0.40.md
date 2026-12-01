@@ -29,13 +29,13 @@ SHA256：
 
 ```text
 mote-1.0.40-macos-arm64.dmg
-（发布后补全）
+cfb0d95d52ef2181c4b81ee11425127383d67ceb7d4e8108536044264c62031a
 
 mote-1.0.40-win64-portable.zip
-（发布后补全）
+de55ad722252bfd553e5bdf4006f93d931b0908ad6f9edfd1c87526b533e3d07
 
 mote-1.0.40-win64-setup.exe
-（发布后补全）
+54eb50b50897d626630ab43faa5e7da62212fcf56373dae68e73137d63d146d7
 ```
 
 macOS / Linux 校验：
