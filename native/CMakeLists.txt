@@ -12,6 +12,18 @@ endif()
 get_filename_component(MOTE_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(MOTE_SHELL_MAC "${MOTE_REPO_ROOT}/shell/mac")
 set(MOTE_SHELL_WIN "${MOTE_REPO_ROOT}/shell/win")
+set(MOTE_SHELL_FENESTRA_MAC "${MOTE_REPO_ROOT}/shell/fenestra_mac")
+
+# Step 1：用 Fenestra 的 Cocoa 外壳构建独立 target（旧 shell/mac 保留，随时回滚）。
+# Fenestra 是独立仓库；默认不参与构建，显式开启时才要求 FENESTRA_ROOT。
+option(MOTE_FENESTRA_SHELL "构建 Fenestra macOS 外壳（独立 target MoteFenestra）" OFF)
+set(MOTE_FENESTRA_ROOT "$ENV{FENESTRA_ROOT}" CACHE PATH
+    "Fenestra 仓库根目录（也可用环境变量 FENESTRA_ROOT）")
+# 兼容直接传 -DFENESTRA_ROOT=... 的写法（与 mdpad 的约定一致）。
+if(NOT MOTE_FENESTRA_ROOT AND FENESTRA_ROOT)
+  set(MOTE_FENESTRA_ROOT "${FENESTRA_ROOT}" CACHE PATH
+      "Fenestra 仓库根目录（也可用环境变量 FENESTRA_ROOT）" FORCE)
+endif()
 
 # 发布/出包构建开关：与 xiaotu / devcard 的 *_RELEASE_BUILD 同一语义。
 # MOTE_STRICT_BUILD 是历史名字，保留为兼容别名；两个平台分支共用这一处定义。
@@ -467,6 +479,101 @@ else()
       COMMAND ditto "${MOTE_SPARKLE_FRAMEWORK}"
         "$<TARGET_BUNDLE_CONTENT_DIR:Mote>/Frameworks/Sparkle.framework"
       COMMENT "Copy Sparkle.framework into .app bundle (symlinks resolved)")
+  endif()
+
+  # ---------------------------------------------------------------- MoteFenestra
+  # 独立 target：同一个 core、同一份 resources/web，只把 AppKit 外壳换成 Fenestra。
+  if(MOTE_FENESTRA_SHELL)
+    if(NOT MOTE_FENESTRA_ROOT OR NOT EXISTS "${MOTE_FENESTRA_ROOT}/CMakeLists.txt")
+      message(FATAL_ERROR
+        "MOTE_FENESTRA_SHELL=ON 需要 Fenestra 仓库：-DMOTE_FENESTRA_ROOT=<path> 或环境变量 FENESTRA_ROOT")
+    endif()
+
+    # Step 1 用到的 Fenestra 能力：结构化剪贴板/图片、文件拖放、标准编辑、
+    # PDF 导出、带结果 eval。当前 Fenestra 工作树已包含（HEAD 尚未提交）。
+    # 提前给出明确报错，避免落到 C++ 编译错误里。
+    file(READ "${MOTE_FENESTRA_ROOT}/include/fns/kernel/runtime.h" _mote_fns_runtime_h)
+    file(READ "${MOTE_FENESTRA_ROOT}/include/fns/kernel/webview.h" _mote_fns_webview_h)
+    foreach(_mote_fns_symbol
+        set_clipboard_html clipboard_image_png export_pdf
+        set_file_drop_handler perform_standard_edit eval_with_result)
+      string(FIND "${_mote_fns_runtime_h}${_mote_fns_webview_h}"
+             "${_mote_fns_symbol}" _mote_fns_symbol_pos)
+      if(_mote_fns_symbol_pos EQUAL -1)
+        message(FATAL_ERROR
+          "当前 Fenestra 缺少 MoteFenestra 需要的 API: ${_mote_fns_symbol}。"
+          "Step 1 按 Fenestra 工作树（含未提交的 kernel/platform 改动）验证，"
+          "请使用包含这些 API 的 Fenestra 版本。")
+      endif()
+    endforeach()
+
+    # EXCLUDE_FROM_ALL：只构建 MoteFenestra 依赖的 fns_kernel / fns_platform 等，
+    # 不把 Fenestra 的测试与样例拖进默认构建。
+    # Fenestra 的 .mm 与头文件同样按 C++23 编译（std::expected）；本目录为旧壳
+    # 设过 CMAKE_OBJCXX_STANDARD=20，这里临时切到 23，返回后恢复。
+    set(_mote_saved_objcxx_standard "${CMAKE_OBJCXX_STANDARD}")
+    set(_mote_saved_objcxx_required "${CMAKE_OBJCXX_STANDARD_REQUIRED}")
+    set(CMAKE_OBJCXX_STANDARD 23)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    add_subdirectory("${MOTE_FENESTRA_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/fenestra"
+                     EXCLUDE_FROM_ALL)
+    set(CMAKE_OBJCXX_STANDARD "${_mote_saved_objcxx_standard}")
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED "${_mote_saved_objcxx_required}")
+
+    set(MOTE_FENESTRA_EXECUTABLE_NAME "MoteFenestra")
+    configure_file(
+      "${MOTE_SHELL_FENESTRA_MAC}/Info.plist.in"
+      "${CMAKE_CURRENT_BINARY_DIR}/Info-fenestra.plist"
+      @ONLY)
+
+    add_executable(MoteFenestra MACOSX_BUNDLE
+      ${MOTE_SHELL_FENESTRA_MAC}/main.mm
+      ${MOTE_SHELL_FENESTRA_MAC}/mote_fenestra_shell.mm
+      ${MOTE_SHELL_FENESTRA_MAC}/mote_fenestra_menus.mm
+      ${MOTE_SHELL_FENESTRA_MAC}/mote_fenestra_page.mm
+      # 纯 AppKit 的对话框与导出图片内联，与旧壳共用实现，不复制一份。
+      ${MOTE_SHELL_MAC}/dialogs.mm
+      ${MOTE_SHELL_MAC}/html_export.mm
+      ${MOTE_WEB_FILES}
+      ${MOTE_FONT_FILES}
+      ${MOTE_SAMPLE_FILES}
+      ${MOTE_ICON_FILES})
+
+    target_include_directories(MoteFenestra PRIVATE
+      "${MOTE_REPO_ROOT}"
+      "${MOTE_SHELL_FENESTRA_MAC}"
+      "${MOTE_SHELL_MAC}")
+
+    target_compile_options(MoteFenestra PRIVATE
+      "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>"
+      "$<$<COMPILE_LANGUAGE:CXX>:-Wall>"
+      "$<$<COMPILE_LANGUAGE:OBJCXX>:-Wall>")
+
+    # Fenestra 的头文件用 C++23（std::expected）；外壳 .mm 也按 C++23 编译。
+    set_target_properties(MoteFenestra PROPERTIES
+      OBJCXX_STANDARD 23
+      OBJCXX_STANDARD_REQUIRED ON
+      CXX_STANDARD 20
+      CXX_STANDARD_REQUIRED ON
+      MACOSX_BUNDLE_BUNDLE_NAME "MoteFenestra"
+      MACOSX_BUNDLE_GUI_IDENTIFIER "com.mote.MoteFenestra"
+      MACOSX_BUNDLE_BUNDLE_VERSION "${MOTE_BUILD}"
+      MACOSX_BUNDLE_SHORT_VERSION_STRING "${MOTE_VERSION}"
+      MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/Info-fenestra.plist")
+
+    target_compile_definitions(MoteFenestra PRIVATE
+      MOTE_VERSION="${MOTE_VERSION}"
+      MOTE_BUILD=${MOTE_BUILD})
+
+    target_link_libraries(MoteFenestra PRIVATE
+      mote_core
+      fns_kernel
+      fns_platform
+      "-framework Cocoa"
+      "-framework WebKit"
+      "-framework UniformTypeIdentifiers")
+
+    add_dependencies(MoteFenestra mote_editor_bundle mote_editor_css_bundle)
   endif()
 endif()
 
