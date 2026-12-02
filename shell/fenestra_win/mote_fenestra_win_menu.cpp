@@ -144,7 +144,7 @@ void append_recent(std::vector<fns::kernel::MenuItem> &out, const std::vector<st
         fns::kernel::MenuItem item;
         item.kind = fns::kernel::MenuItemKind::Command;
         item.id = "recent:" + std::to_string(i);
-        item.label = menu_escape(name) + "\t" + menu_escape(parent);
+        item.label = menu_escape(name) + "  —  " + menu_escape(parent);
         std::error_code ec;
         item.enabled = std::filesystem::exists(std::filesystem::path(utf8_to_wide(path)), ec);
         holder.children.push_back(std::move(item));

@@ -3,6 +3,7 @@
 #include "mote_fenestra_win_menu.h"
 #include "mote_fenestra_win_page.h"
 
+#include "about_dialog.h"
 #include "dialogs.h"
 #include "env.h"
 #include "html_export.h"
@@ -475,7 +476,7 @@ public:
     void ready() override { owner_.pageBecameReady(); }
     void dirtyChanged(bool dirty) override
     {
-        (void)dirty;
+        LogLine(std::string("NATIVE dirty=") + (dirty ? "1" : "0"));
         owner_.updateTitle();
     }
     void viewStateChanged(const mote::ViewState &state) override
@@ -560,6 +561,7 @@ bool g_hook_ctrl = false;
 bool g_hook_shift = false;
 bool g_hook_alt = false;
 UINT g_last_shortcut_key = 0;
+ULONGLONG g_last_shortcut_tick = 0;
 
 LRESULT CALLBACK KeyboardHookProc(int code, WPARAM wparam, LPARAM lparam)
 {
@@ -603,13 +605,20 @@ LRESULT CALLBACK KeyboardHookProc(int code, WPARAM wparam, LPARAM lparam)
         return CallNextHookEx(nullptr, code, wparam, lparam);
     wchar_t cls[64] = {};
     GetClassNameW(root, cls, 64);
-    if (wcscmp(cls, kFenestraWindowClass) != 0)
+    if (wcscmp(cls, kFenestraWindowClass) != 0) {
+        if (!env_string("MOTE_KEYLOG").empty() && down) {
+            wchar_t title[256] = {};
+            GetWindowTextW(root, title, 256);
+            LogLine("NATIVE key elsewhere vk=" + std::to_string(key) + " class="
+                    + wide_to_utf8(cls) + " title=" + wide_to_utf8(title));
+        }
         return CallNextHookEx(nullptr, code, wparam, lparam);
+    }
     Shell *shell = g_app ? g_app->shellForWindow(root) : nullptr;
     if (!shell)
         return CallNextHookEx(nullptr, code, wparam, lparam);
 
-    if (key == g_last_shortcut_key)
+    if (key == g_last_shortcut_key && GetTickCount64() - g_last_shortcut_tick < 400)
         return 1;
 
     WORD modifiers = 0;
@@ -620,10 +629,15 @@ LRESULT CALLBACK KeyboardHookProc(int code, WPARAM wparam, LPARAM lparam)
     if (g_hook_alt || (GetAsyncKeyState(VK_MENU) & 0x8000))
         modifiers |= FALT;
 
+    if (!env_string("MOTE_KEYLOG").empty())
+        LogLine("NATIVE keydown vk=" + std::to_string(key)
+                + " mods=" + std::to_string(modifiers));
+
     // Ctrl+V 先问剪贴板是不是图片：Chromium 转码会丢 alpha。
     if (key == 'V' && modifiers == FCONTROL) {
         if (shell->pasteClipboardImageShortcut()) {
             g_last_shortcut_key = key;
+            g_last_shortcut_tick = GetTickCount64();
             return 1;
         }
     }
@@ -633,6 +647,7 @@ LRESULT CALLBACK KeyboardHookProc(int code, WPARAM wparam, LPARAM lparam)
         return CallNextHookEx(nullptr, code, wparam, lparam);
 
     g_last_shortcut_key = key;
+    g_last_shortcut_tick = GetTickCount64();
     if (!env_string("MOTE_KEYLOG").empty())
         LogLine("NATIVE key vk=" + std::to_string(key)
                 + " mods=" + std::to_string(modifiers));
@@ -772,6 +787,8 @@ void Shell::loadPageInternal(const std::string &base_dir)
         return;
     }
     mote::perfMark("fenestra_win:navigate");
+    LogLine("NATIVE navigate gen=" + std::to_string(generation)
+            + " blank=" + (blank ? "1" : "0") + " dir=" + base_dir);
     if (!webview_->load_url(wide_to_utf8(url)))
         LogLine("NATIVE load_url failed");
 }
@@ -838,6 +855,7 @@ void Shell::resizeContent()
         return;
     RECT client = {};
     GetClientRect(hwnd_, &client);
+    // 与旧壳一致：WebView2 Bounds 使用客户区物理像素。
     webview_->resize(client.right - client.left, client.bottom - client.top);
 }
 
@@ -929,7 +947,11 @@ void Shell::rebuildMenu()
     state.dark = dark_mode_;
     state.follow_system = follow_system_;
     state.recent = recent_files().list();
-    runtime_->set_menu_bar(BuildMenu(state));
+    const auto menu = BuildMenu(state);
+    const bool ok = runtime_->set_menu_bar(menu);
+    const std::string invalid = fns::kernel::validate_menu(menu);
+    LogLine(std::string("NATIVE menu ok=") + (ok ? "1" : "0") + " top="
+            + std::to_string(menu.size()) + " invalid=" + invalid);
 }
 
 void Shell::performCommand(mote::CommandId command)
@@ -1215,6 +1237,7 @@ void Shell::openPath(const std::string &path)
     last_text_ = text;
     crlf_ = text.find("\r\n") != std::string::npos;
     save_as_requested_ = false;
+    LogLine("NATIVE open path=" + resolved);
     if (controller_)
         controller_->setMarkdown(text, last_dir_);
     recent_files().add(resolved);
@@ -1296,6 +1319,7 @@ void Shell::saveText(const std::string &text)
     file_path_ = path;
     last_dir_ = parent_dir(path);
     last_text_ = text;
+    LogLine("NATIVE saved path=" + path);
     controller_->notifySaved(text);
     controller_->setBaseDir(last_dir_);
     updateTitle();
@@ -1381,13 +1405,18 @@ void Shell::exportPdfRequested(const std::string &path)
     }
     std::error_code ec;
     std::filesystem::remove(std::filesystem::path(utf8_to_wide(path)), ec);
+    LogLine("NATIVE export pdf path=" + path);
 
     PdfHost host;
     host.evaluate = [this](const std::string &script,
                            std::function<void(bool, const std::string &)> callback) {
-        webview_->eval_with_result(script, [callback](const fns::kernel::EvalResult &result) {
-            callback(result.ok, result.value);
-        });
+        webview_->eval_with_result(
+            script, [callback = std::move(callback)](const fns::kernel::EvalResult &result) {
+                // MoteExportPdf 的 pdfEnd() 传空回调；不能对空 std::function 发调用，
+                // 否则异步结果回来时会 std::bad_function_call 直接终止进程。
+                if (callback)
+                    callback(result.ok, result.value);
+            });
     };
     host.print = [this](const std::string &target, double scale,
                         std::function<void(bool)> callback) {
@@ -1396,11 +1425,15 @@ void Shell::exportPdfRequested(const std::string &path)
             LogLine("NATIVE pdf scale ignored: " + std::to_string(scale));
         if (!webview_->export_pdf(target,
                 [callback](const fns::kernel::PdfExportResult &result) {
-                    callback(result.ok);
+                    if (callback)
+                        callback(result.ok);
                 }))
-            callback(false);
+            if (callback)
+                callback(false);
     };
     MoteExportPdf(host, path, [this, path](bool ok, const std::string &message) {
+        LogLine(std::string("NATIVE pdf ok=") + (ok ? "1" : "0") + " path=" + path
+                + " message=" + message);
         if (ok) {
             showStatus("已导出 PDF：" + path);
             return;
@@ -1568,6 +1601,8 @@ void Shell::fileDropRequested(const std::string &path)
 
 void Shell::onNativeDrop(const std::vector<std::string> &paths)
 {
+    LogLine("NATIVE drop count=" + std::to_string(paths.size())
+            + (paths.empty() ? std::string() : " first=" + paths.front()));
     if (!controller_)
         return;
     if (!controller_->acceptsNativeFileDrop(paths)) {
