@@ -13,10 +13,11 @@ get_filename_component(MOTE_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(MOTE_SHELL_MAC "${MOTE_REPO_ROOT}/shell/mac")
 set(MOTE_SHELL_WIN "${MOTE_REPO_ROOT}/shell/win")
 set(MOTE_SHELL_FENESTRA_MAC "${MOTE_REPO_ROOT}/shell/fenestra_mac")
+set(MOTE_SHELL_FENESTRA_WIN "${MOTE_REPO_ROOT}/shell/fenestra_win")
 
-# Step 1：用 Fenestra 的 Cocoa 外壳构建独立 target（旧 shell/mac 保留，随时回滚）。
+# Step 1/2：用 Fenestra 的 Cocoa / Win32 外壳构建独立 target（旧 shell/mac、shell/win 保留，随时回滚）。
 # Fenestra 是独立仓库；默认不参与构建，显式开启时才要求 FENESTRA_ROOT。
-option(MOTE_FENESTRA_SHELL "构建 Fenestra macOS 外壳（独立 target MoteFenestra）" OFF)
+option(MOTE_FENESTRA_SHELL "构建 Fenestra 外壳（macOS: MoteFenestra；Windows: MoteFenestraWin）" OFF)
 set(MOTE_FENESTRA_ROOT "$ENV{FENESTRA_ROOT}" CACHE PATH
     "Fenestra 仓库根目录（也可用环境变量 FENESTRA_ROOT）")
 # 兼容直接传 -DFENESTRA_ROOT=... 的写法（与 mdpad 的约定一致）。
@@ -300,6 +301,94 @@ if(WIN32)
         "${MOTE_WEBVIEW2_LOADER}" "$<TARGET_FILE_DIR:Mote>/WebView2Loader.dll")
   else()
     message(WARNING "未找到 ${MOTE_WEBVIEW2_LOADER}，运行时需手动提供 WebView2Loader.dll")
+  endif()
+
+  # ---------------------------------------------------------------- MoteFenestraWin
+  # Step 2：同一个 core、同一份 resources/web，只把 shell/win 换成 Fenestra 的 Win32 后端。
+  if(MOTE_FENESTRA_SHELL)
+    if(NOT MOTE_FENESTRA_ROOT OR NOT EXISTS "${MOTE_FENESTRA_ROOT}/CMakeLists.txt")
+      message(FATAL_ERROR
+        "MOTE_FENESTRA_SHELL=ON 需要 Fenestra 仓库：-DMOTE_FENESTRA_ROOT=<path> 或环境变量 FENESTRA_ROOT")
+    endif()
+    file(READ "${MOTE_FENESTRA_ROOT}/include/fns/kernel/runtime.h" _mote_fns_runtime_h)
+    file(READ "${MOTE_FENESTRA_ROOT}/include/fns/kernel/webview.h" _mote_fns_webview_h)
+    foreach(_mote_fns_symbol
+        set_clipboard_html clipboard_image_png export_pdf
+        set_file_drop_handler perform_standard_edit eval_with_result on_message post_text)
+      string(FIND "${_mote_fns_runtime_h}${_mote_fns_webview_h}"
+             "${_mote_fns_symbol}" _mote_fns_symbol_pos)
+      if(_mote_fns_symbol_pos EQUAL -1)
+        message(FATAL_ERROR
+          "当前 Fenestra 缺少 MoteFenestraWin 需要的 API: ${_mote_fns_symbol}。"
+          "请使用包含这些 API 的 Fenestra 版本（Step 2 以 5175718 为基线）。")
+      endif()
+    endforeach()
+
+    add_subdirectory("${MOTE_FENESTRA_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/fenestra"
+                     EXCLUDE_FROM_ALL)
+
+    add_executable(MoteFenestraWin WIN32
+      "${MOTE_SHELL_FENESTRA_WIN}/main.cpp"
+      "${MOTE_SHELL_FENESTRA_WIN}/mote_fenestra_win_shell.cpp"
+      "${MOTE_SHELL_FENESTRA_WIN}/mote_fenestra_win_menu.cpp"
+      "${MOTE_SHELL_FENESTRA_WIN}/mote_fenestra_win_page.cpp"
+      # 纯 Win32 的对话框、HTML 图片内联、PDF 打印与更新适配，与旧壳共用实现。
+      "${MOTE_SHELL_WIN}/dialogs.cpp"
+      "${MOTE_SHELL_WIN}/about_dialog.cpp"
+      "${MOTE_SHELL_WIN}/html_export.cpp"
+      "${MOTE_SHELL_WIN}/pdf_export.cpp"
+      "${MOTE_SHELL_WIN}/updater_win.cpp"
+      "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
+
+    target_include_directories(MoteFenestraWin PRIVATE
+      "${MOTE_REPO_ROOT}"
+      "${MOTE_SHELL_FENESTRA_WIN}"
+      "${MOTE_SHELL_WIN}"
+      "${MOTE_WEBVIEW2_SDK}/build/native/include")
+
+    target_link_libraries(MoteFenestraWin PRIVATE
+      mote_core fns_kernel fns_platform mote_update win_encoding
+      user32 gdi32 ole32 oleaut32 uuid advapi32 shlwapi shell32 comctl32
+      urlmon windowscodecs winhttp bcrypt)
+
+    target_compile_definitions(MoteFenestraWin PRIVATE
+      UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00
+      MOTE_VERSION="${MOTE_VERSION}"
+      MOTE_BUILD=${MOTE_BUILD}
+      MOTE_BUILD_STR="${MOTE_BUILD}"
+      MOTE_BUILD_HASH="${MOTE_BUILD_HASH}")
+
+    target_compile_options(MoteFenestraWin PRIVATE /utf-8 /W4 /permissive-)
+    # app.rc 内嵌 Common Controls v6 manifest，关掉链接器自动生成的 manifest。
+    target_link_options(MoteFenestraWin PRIVATE /MANIFEST:NO)
+
+    # Fenestra 头文件使用 C++23（std::expected）；核心库仍是 C++20。
+    set_target_properties(MoteFenestraWin PROPERTIES
+      CXX_STANDARD 23
+      CXX_STANDARD_REQUIRED ON
+      OUTPUT_NAME "MoteFenestraWin")
+
+    fns_copy_webview2_loader(MoteFenestraWin)
+    add_dependencies(MoteFenestraWin mote_editor_bundle mote_editor_css_bundle)
+
+    add_custom_command(TARGET MoteFenestraWin POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MoteFenestraWin>/web"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MOTE_REPO_ROOT}/resources/web/editor.html"
+        "${MOTE_REPO_ROOT}/resources/web/mermaid.min.js"
+        "$<TARGET_FILE_DIR:MoteFenestraWin>/web"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MOTE_EDITOR_CSS_BUNDLE}" "$<TARGET_FILE_DIR:MoteFenestraWin>/web/editor.css"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MOTE_EDITOR_BUNDLE}" "$<TARGET_FILE_DIR:MoteFenestraWin>/web/editor.js"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MoteFenestraWin>/fonts"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MOTE_REPO_ROOT}/resources/fonts/JetBrainsMono-Light.ttf"
+        "$<TARGET_FILE_DIR:MoteFenestraWin>/fonts/JetBrainsMono-Light.ttf"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MoteFenestraWin>/samples"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MOTE_REPO_ROOT}/resources/samples/welcome.md"
+        "$<TARGET_FILE_DIR:MoteFenestraWin>/samples/welcome.md")
   endif()
 else()
   # ------------------------------------------------------------------ macOS
