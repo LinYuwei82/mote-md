@@ -9,7 +9,7 @@
 - **问题**：早期用 `QTextDocument`/自绘做编辑器（`backup/` 里留有快照），排版能力与 Markdown 语义（表格、代码块、行内标记）都要自己实现，维护成本高。
 - **选择**：早期由 Qt 只做窗口、菜单、文件与打包；正文交给系统 WebView（macOS 为 WKWebView，Windows 为 WebView2），用 HTML/CSS 渲染 Markdown。
 - **理由**：排版、选择、输入法、滚动交给系统内核；前端可以用成熟的 HTML/CSS 表达块结构，迭代速度远高于自绘。重构后正文层为零第三方前端依赖（无框架、无 bundler）。
-- **代价**：历史 Qt 包体积较大（`libicudata` 约 32 MB、Qt 框架约 18 MB）。**2026-11-19 起 Qt 代码与打包链已整体删除**，当前为 AppKit/Win32 + 系统 WebView 的原生外壳：macOS `.app` 约 7.8 MB、DMG 约 3.2 MB（1.0.35 实测），Windows 绿色包 zip 约 1.8 MB；不再受 Qt 体积制约。
+- **代价**：历史 Qt 包体积较大（`libicudata` 约 32 MB、Qt 框架约 18 MB）。**2026-11-19 起 Qt 代码与打包链已整体删除**，当前为 AppKit/Win32 + 系统 WebView 的原生外壳：macOS `.app` 约 7.8 MB、DMG 约 3.2 MB（1.0.40 实测 3,219,950 字节），Windows 绿色包 zip 约 1.8 MB（1.0.40 为 1,881,457 字节）；不再受 Qt 体积制约。
 - **与 Typora 的体积对比**：立项时以 Typora 作为体积参照，但仓库内没有保留当时的对比数字，**未验证**；当前可引用的只有上面这组实测值。
 
 ### 2. 行内编辑的「零位移」
@@ -96,6 +96,13 @@
 - **理由**：/INCLUDE 是 MSVC 官方强制保留机制，链接器与 LTCG 都尊重。
 - **代价**：客户端更新判定本就读编译整数值，不受影响；此改动只恢复发布校验强度。已验证：1.0.31/1.0.32 发布 preflight 均输出「✓ EXE 内构建号与参数一致」。
 
+### 14. Windows `.md` 关联：只登记 ProgID 与 OpenWithProgids（1.0.40）
+
+- **问题**：旧安装器尝试把自己写成 `.md` 默认程序，涉及 `UserChoice` / `UserChoiceLatest`；Windows 10/11 的默认程序保护会校验哈希，静默改写既不可靠，也会在系统里留下无效键。
+- **选择**：安装器只登记独立 ProgID `Mote.md` 和 `.md` 的 `OpenWithProgids`（另加右键「用 Mote 打开」），不写 `UserChoice`；首次启动（或检测到 `.md` 仍未指向 Mote）时提示一次，并打开系统「默认应用」设置，由用户手动选择。卸载时清除 ProgID 与 `OpenWithProgids`，并清理旧版遗留的无效 `UserChoiceLatest`。
+- **理由**：遵守系统默认程序机制，不依赖未公开的哈希算法；用户选择一次后即稳定生效。
+- **代价**：首次需要用户手动操作一次；引导只弹一次并写 `HKCU\Software\Mote\MdAssociationGuideShown` 标记，不反复打扰。
+
 ## 二、硬约束（改动会连带破坏其它功能）
 
 1. **零位移**：进入/离开编辑态不改变任何块的宽度与高度；标记必须零宽。
@@ -134,7 +141,7 @@
 
 ## 五、0.3.1 的 tag 与后续改动归属（历史）
 
-> 2026-11 起新发布的 tag 统一为 `v<semver>+<seq>`（`build = seq`，从 1 起，无固定基数；
+> 2026-12 起新发布的 tag 统一为 `<project>-v<semver>+<build>`（版本读 `VERSION.txt`、构建号读 `BUILD.txt`；
 > `tools/release/release_tag.py create --push`）。本节记录的是旧 `v0.3.1` tag 的处理，不再作为新 tag 规则。
 
 - **`v0.3.1` 保持现状（2026-11-11 决定）**：tag 为 annotated，指向 `bbc0369`；当时 `main` 的 HEAD 是 `c2a3afb`，两者只差发行说明里 macOS 校验值的大小写（纯文档改动，产物零差异）。因此不删除、不重打、也不把 tag 挪到 `c2a3afb`——已发布的引用不轻易改写。

@@ -3,10 +3,11 @@
 > 状态：**迁移完成**（2026-11-18 全量上线并退役 v1）。
 > 全链路完成：生成器 `manifest_v2.py`、guard v2 检查、三仓库发布脚本、
 > 三个客户端解析 + Ed25519 验签、下载页改读 manifest.json；
-> 新内测版已发布：当前线上为 mote macOS 1.0.35（build 32）/ Windows 1.0.36（build 33）、
+> 新内测版已发布：当前线上为 mote macOS / Windows 1.0.40（build 37）、
 > xiaotu 1.0.28（build 24）、devcard 1.4.5（build 19）。
-> **构建号口径（当前）**：正式发布的 tag 为 `v<semver>+<seq>`，`build = seq`
-> （从 1 起、无固定基数）；下面的日期构建号只出现在历史发布记录里。
+> **构建号口径（当前）**：正式发布的 tag 为 `<project>-v<semver>+<build>`（如 `mote-v1.0.40+37`），
+> 版本读本项目根 `VERSION.txt`、构建号读本项目根 `BUILD.txt`（2026-12-01 起）；
+> 下面的日期构建号只出现在历史发布记录里。
 > 升级链路实测全绿后，v1 清单（`latest.json` / `windows.json`）已全部删除
 > （`appcast.xml` 永久保留）。`guard.py --schema v1` 参数已于 2026-11-19 移除，
 > 强制 v2。
@@ -18,7 +19,7 @@
 > 82 个对象、约 208 MB，仅保留 1.0.33；1.0.32 全套归档在 GitHub Release `v1.0.32+29`。
 > 同日三产品统一为只留当前版本：xiaotu / devcard 再删 30 个对象、约 55 MB
 > （含 devcard 遗留的孤立 `.edSignature`）。
-> 2026-11-29：Mote 1.0.34 / 1.0.35 发布后未再清理，桶内当前保留 1.0.33、1.0.34、1.0.35 三套安装包。
+> 2026-11-29：Mote 1.0.34 / 1.0.35 发布后未再清理，当时桶内保留 1.0.33、1.0.34、1.0.35 三套安装包。
 > 2026-11-30：Windows 端 1.0.36（build 33）重打包发布，功能与 1.0.35 一致；macOS 仍为 1.0.35（build 32）。
 > 2026-11-19：修复 Windows 清单 `build` 错位——发布脚本原先取「发布时刻」，
 > 二进制里却是「编译时刻」，清单永远比安装包新，客户端反复提示同一版本。
@@ -83,7 +84,7 @@
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `version` | string | 是 | semver，如 `1.0.2`；平台间版本独立递增 |
-| `build` | int | 是 | 两端都由编译期宏注入：小兔 `XIAOTU_BUILD`、Mote `MOTE_BUILD`、DevCard `DEVCARD_BUILD`，必须等于二进制内编译时的值，见 3.4。正式发布取 tag `v<semver>+<seq>` 的序号（从 1 起，无固定基数）；客户端同版本时再比 build |
+| `build` | int | 是 | 两端都由编译期宏注入：小兔 `XIAOTU_BUILD`、Mote `MOTE_BUILD`、DevCard `DEVCARD_BUILD`，必须等于二进制内编译时的值，见 3.4。正式发布取本项目根 `BUILD.txt`（tag `<project>-v<semver>+<build>`）；客户端同版本时再比 build |
 | `min_os` | string | 是 | 如 `14.0` / `10.0` |
 | `notes_url` | string | 否 | 发布说明页，绝对 https 地址；客户端「查看更新详情」直接打开；缺省不发 |
 | `rollout_percent` | int | 否 | 0–100，缺省 `100`（灰度用） |
@@ -96,7 +97,7 @@
 > `docs/release-notes-<版本>.html`，存在时连同产物一起上传到
 > `<product>/release-notes-<版本>.html` 并填入该字段；缺页则不写，避免客户端出现死链。
 > Mote 的 macOS 脚本自 2026-11-19 起也走同一规则（此前只接受显式的 `NOTES_URL`）。
-> 当前线上：mote（macOS 1.0.35 / Windows 1.0.36）与 xiaotu 1.0.28 的双平台清单均已写入该字段；devcard 1.4.5 仅
+> 当前线上：mote 1.0.40 的双平台清单均已写入该字段；xiaotu 1.0.28 双平台均已写入；devcard 1.4.5 仅
 > macOS 段有 `notes_url`，Windows 段为空（客户端不显示该链接），详见 `OSS-发布布局.md` 第四节。
 > 小兔 1.0.3 起，Windows 更新卡片在 `notes_url` 非空时显示「查看更新详情」，
 > 调用系统默认浏览器打开；该字段为空则按钮不出现。
@@ -117,13 +118,13 @@ key 枚举：`dmg`（macOS 安装包）/ `setup`（Windows 安装版）/ `portab
 
 ### 3.4 构建号一致性（两端必读）
 
-`build` 不是「发布时刻」的流水号，而是**发布 tag 的序号**，并且必须原样编译进二进制。三产品注入机制统一，但宏名略有差异：
+`build` 不是「发布时刻」的流水号，而是**发布构建号**（正式发布取本项目根 `BUILD.txt`，与 tag `<project>-v<semver>+<build>` 一致），并且必须原样编译进二进制。三产品注入机制统一，但宏名略有差异：
 
 | 产品 | 整数宏（CMake configure 直接注入，写进 CMakeCache） | 字符串宏（壳源码拼接 BUILD_STR 用） | 壳源码 BUILD_STR 位置 |
 |---|---|---|---|
-| Mote | `-DMOTE_BUILD=<seq>` | `-DMOTE_BUILD_STR="<seq>"`（`native/CMakeLists.txt` 一处注入） | `shell/win/updater_win.cpp`：`constexpr kBuildStamp[] = "MOTE_BUILD=" MOTE_BUILD_STR` |
-| 小兔 | `-DXIAOTU_BUILD=<seq>` | `-DXIAOTU_BUILD_STR="<seq>"`（顶层只校验，实际注入分散在 `shell/win/CMakeLists.txt` 给 updater、`core/CMakeLists.txt` 给 core） | `shell/win/updater_win.cpp`：`constexpr kBuildStamp[] = "XIAOTU_BUILD=" XIAOTU_BUILD_STR` |
-| DevCard | `-DDEVCARD_BUILD=<seq>`（函数注入） | `-DDEVCARD_BUILD_STR="<seq>"`（`cmake/devcard_version.cmake` 的 `devcard_add_build_stamp(target)` 函数同时注入双宏） | `shell/win/main.cpp`：`constexpr kBuildStamp[] = "DEVCARD_BUILD=" DEVCARD_BUILD_STR` |
+| Mote | `-DMOTE_BUILD=<build>` | `-DMOTE_BUILD_STR="<build>"`（`native/CMakeLists.txt` 一处注入） | `shell/win/updater_win.cpp`：`constexpr kBuildStamp[] = "MOTE_BUILD=" MOTE_BUILD_STR` |
+| 小兔 | `-DXIAOTU_BUILD=<build>` | `-DXIAOTU_BUILD_STR="<build>"`（顶层只校验，实际注入分散在 `shell/win/CMakeLists.txt` 给 updater、`core/CMakeLists.txt` 给 core） | `shell/win/updater_win.cpp`：`constexpr kBuildStamp[] = "XIAOTU_BUILD=" XIAOTU_BUILD_STR` |
+| DevCard | `-DDEVCARD_BUILD=<build>`（函数注入） | `-DDEVCARD_BUILD_STR="<build>"`（`cmake/devcard_version.cmake` 的 `devcard_add_build_stamp(target)` 函数同时注入双宏） | `shell/win/main.cpp`：`constexpr kBuildStamp[] = "DEVCARD_BUILD=" DEVCARD_BUILD_STR` |
 
 DevCard 双宏原因：core 模块里的 `compiled_build_number()` 需要纯整数宏做 `static_cast<uint64_t>`；shell 里的 BUILD_STR 需要字符串宏做 C++ 字符串字面量拼接。**分开注入、各司其职，缺一不可**。guard.py 统一搜索的前缀是 `b"DEVCARD_BUILD="`。
 
@@ -167,8 +168,8 @@ setup.exe 是 Inno Setup 6 压缩包，直接读字节找不到内部壳 EXE。g
 实际生效的值传给发布步骤。发布后按[发布工作流](./发布工作流.md) 第 6 节核对。
 
 **DevCard 与小兔 / Mote 全链路对齐（2026-11-20 最终完成）**：此前 DevCard Windows 客户端没有可靠的本机构建号（版本资源第 4 段恒 `0`），同版本不比 `build`、修复只能升 `version`。现通过 `cmake/devcard_version.cmake` 的 `devcard_add_build_stamp(target)` 函数，同时注入两个独立宏：
-- `DEVCARD_BUILD=<seq>`（整数宏，`core` 里 `static_cast<uint64_t>` 用）
-- `DEVCARD_BUILD_STR="<seq>"`（字符串宏，`shell/win/main.cpp` 里拼接 `"DEVCARD_BUILD=" DEVCARD_BUILD_STR` 进 BUILD_STR 静态字符串）
+- `DEVCARD_BUILD=<build>`（整数宏，`core` 里 `static_cast<uint64_t>` 用）
+- `DEVCARD_BUILD_STR="<build>"`（字符串宏，`shell/win/main.cpp` 里拼接 `"DEVCARD_BUILD=" DEVCARD_BUILD_STR` 进 BUILD_STR 静态字符串）
 
 guard.py 2026-11-20 起对三产品做相同的 BUILD_STR 二次校验，`_BUILD_STAMP_PREFIX["devcard"] = b"DEVCARD_BUILD="`，selftest 也补了 DevCard 正向用例（绿色包 `DevCard.exe` 含 `DEVCARD_BUILD=<digits>`）。未注入时 `compiled_build_number()` 返回 0，自动跳过 build 比较，向后兼容。
 
@@ -250,8 +251,8 @@ DevCard Windows 发版前验证工具：`dev_card_cpp/tools/release/verify_build
 1. 只取 `platforms.<自己的平台>`，忽略另一平台与一切未知字段。
 2. 更新判定：
    - macOS 与 Windows 口径一致：先比 `version`，同版本再比 `build`；本机 build 未知（≤0）时跳过 build 比较。
-   - 正式发布的 `build` 取 tag `v<semver>+<seq>` 的序号；清单 `build` 必须与安装包内编译值逐位相同，否则同版本会反复提示，见 3.4。
-   - 同版本重发靠递增序号让客户端感知；需要改变产品版本时仍要递增 `version`。
+   - 正式发布的 `build` 取本项目根 `BUILD.txt`（tag 形如 `mote-v1.0.40+37`）；清单 `build` 必须与安装包内编译值逐位相同，否则同版本会反复提示，见 3.4。
+   - 同版本重发靠递增 `build` 让客户端感知；需要改变产品版本时仍要递增 `version`。
 3. 产物选择：Windows 安装版读 `artifacts.setup`，绿色包读 `artifacts.portable`；
    macOS 读 `artifacts.dmg`。
 4. 校验顺序：

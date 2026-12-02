@@ -3,10 +3,10 @@
 > 历史归档：命令与路径可能已过时，勿照做。
 >
 > **当前做法（先看这里）**：外壳已是纯原生（macOS AppKit + WKWebView，Windows Win32 + WebView2），
-> 目录为 `core/`、`shell/mac/`、`shell/win/`、`resources/web/`、`native/`、`tools/`、`packaging/`、`docs/`。
+> 目录为 `core/`、`modules/update/`、`modules/win_encoding/`、`shell/mac/`、`shell/win/`、`resources/web/`、`native/`、`tools/`、`packaging/`、`docs/`。
 > 构建：`cmake -S native --preset macos-release` → `build/release`；`cmake -S native --preset windows-release` → `build/windows`；
 > 构建命令 `cmake --build build/release|build/windows`。打包：`tools/package/package_macos.sh`（`--dmg` 额外出 DMG）、
-> `tools/package/package_windows.ps1`、`packaging/build_installer.ps1`。发布：tag `v<semver>+<seq>`，`build = seq`。
+> `tools/package/package_windows.ps1`、`packaging/build_installer.ps1`。发布：tag `<project>-v<semver>+<build>`（版本读 `VERSION.txt`、构建号读 `BUILD.txt`）。
 > 下文写于 Qt 外壳时代，`Mote.pro` / `src/` / qmake / `macdeployqt` 等仅作历史参考；
 > 当前架构以 [技术方案](技术方案.md)、[WEBVIEW-ARCHITECTURE](WEBVIEW-ARCHITECTURE.md)
 > 与 `native/CMakeLists.txt` 为准。

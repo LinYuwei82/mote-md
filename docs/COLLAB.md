@@ -61,7 +61,7 @@ git status -sb
 1. Mac 跑打包（`tools/package/package_macos.sh`）；
 2. Windows 跑打包；
 3. 两个产物都成功；
-4. 才在 `main` 上打 `v<semver>+<seq>` 并推（`python3 tools/release/release_tag.py create --version <x.y.z> --push`，`build = seq`）；
+4. 才在 `main` 上打 `<project>-v<semver>+<build>` 并推（`python3 tools/release/release_tag.py create --push`，版本读 `VERSION.txt`、构建号读 `BUILD.txt`）；
 5. 另一台 `git pull` 对齐并 fetch tag。
 
 版本号以仓库根 `VERSION.txt` 为准：CMake 读它填 `Info.plist`、Windows 资源版本与 DMG 文件名，

@@ -28,9 +28,8 @@
 #
 # -Build 可省略：依次从 build\windows\CMakeCache.txt、zip 内 Mote.exe 的
 # "MOTE_BUILD=<digits>" 标记自动识别，识别后与二进制交叉校验。
-# 正式发布必须让 build 等于 tag v<semver>+<seq> 的序号（从 1 起，无固定基数）；
-# tools\package\package_windows.ps1 未传 -Build 时会用 gen_build.py 兜底，
-# 仅供本地试打包，不能作为正式发布号。
+# 正式发布必须让 build 等于 tag <project>-v<semver>+<build> 里的 build（读本项目根
+# BUILD.txt）；tools\package\package_windows.ps1 未传 -Build 时同样读 BUILD.txt。
 
 param(
     [string]$ZipPath = "",

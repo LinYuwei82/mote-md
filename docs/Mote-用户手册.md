@@ -1,6 +1,6 @@
 # Mote 用户手册
 
-> **Mote v1.0.36（Windows）/ v1.0.35（macOS）** · 双平台 · 最后更新 2026-11-30
+> **Mote v1.0.40（macOS / Windows）** · 双平台 · 最后更新 2026-12-02
 > C++20 原生薄外壳 + 系统 WebView 的 Markdown 查看 / 编辑器。macOS 用 AppKit + WKWebView，Windows 用 Win32 + WebView2。前端零框架、无打包器（构建期按清单拼成单文件），不含 Electron 运行时。
 
 ---
@@ -36,8 +36,8 @@
 
 从官方下载页获取最新版本：
 
-- **macOS**：macOS 14+ · Apple Silicon（M 系列）· [下载 .dmg](https://dl.xiaotu.online/mote/mote-1.0.35-macos-arm64.dmg)
-- **Windows**：Windows 10/11 · 64 位 · [安装版 setup.exe](https://dl.xiaotu.online/mote/mote-1.0.36-win64-setup.exe) / [绿色版 zip](https://dl.xiaotu.online/mote/mote-1.0.36-win64-portable.zip)
+- **macOS**：macOS 14+ · Apple Silicon（M 系列）· [下载 .dmg](https://dl.xiaotu.online/mote/mote-1.0.40-macos-arm64.dmg)
+- **Windows**：Windows 10/11 · 64 位 · [安装版 setup.exe](https://dl.xiaotu.online/mote/mote-1.0.40-win64-setup.exe) / [绿色版 zip](https://dl.xiaotu.online/mote/mote-1.0.40-win64-portable.zip)
 
 Windows 首次安装时，若系统缺少 WebView2 Runtime，安装包会显示一个可选的 WebView2 安装任务（默认勾选），随 Mote 一起自动安装，无需手动下载。
 
@@ -465,6 +465,7 @@ Windows 端分页由 Chromium 决定。
 ### 17.1 打开与聚焦规则
 
 - **外部打开一律新窗口**：从访达 / 资源管理器双击、拖放到程序图标、命令行打开文件，都会在独立新窗口打开，不会替换当前正在编辑的文档。
+- **Windows 默认程序需手动选一次**（1.0.40 起）：安装器只登记 Mote 的 ProgID 与「打开方式」列表，不静默改写系统默认程序。首次启动（或 `.md` 当前仍不指向 Mote）时会提示一次，点击后打开系统「默认应用」设置，由你手动把 `.md` 的默认程序选为 Mote；设置后双击 `.md` 会直接进入 Mote。
 - **重复打开自动聚焦**：文件已在某个窗口打开时，再次打开会直接跳到那个窗口，不产生重复窗口。
 - **新建窗口**：菜单 `文件 → 新建窗口`，快捷键 `Cmd+Shift+N`（Windows：`Ctrl+Shift+N`）。
 
@@ -531,9 +532,9 @@ Windows 端分页由 Chromium 决定。
 
 | 平台 | 机制 | 签名验证 | 安装方式 |
 |------|------|----------|----------|
-| macOS | Sparkle 2 | EdDSA 公钥内置于 Info.plist | 下载 DMG → 替换 .app → 重启 |
-| Windows（安装版） | 应用内下载 | SHA256 校验 | 静默安装 → 自动重启 |
-| Windows（绿色版） | 应用内下载 | SHA256 校验 | 打开所在文件夹 → 解压覆盖 |
+| macOS | Sparkle 2 | 清单 Ed25519 + appcast EdDSA 双验签 | 下载 DMG → 替换 .app → 重启 |
+| Windows（安装版） | 应用内下载 | 清单 Ed25519 + 更新包 SHA256 | 静默安装 → 自动重启 |
+| Windows（绿色版） | 应用内下载 | 清单 Ed25519 + 更新包 SHA256 | 打开所在文件夹 → 解压覆盖 |
 
 自 1.0.26 起，macOS 与 Windows 共用同一套更新引擎：更新提示、进度与状态显示双平台一致，新版本一律先完成签名校验再进入安装，更新过程更稳。检查节奏与提示文案不变。
 
@@ -585,4 +586,4 @@ Mote 已通过 Apple 公证（Notarized Developer ID）。macOS 14+ 在 Gatekeep
 
 ---
 
-**Mote · v1.0.36（Windows）/ v1.0.35（macOS）用户手册 · © 2026**
+**Mote · v1.0.40（macOS / Windows）用户手册 · © 2026**

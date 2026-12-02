@@ -107,8 +107,8 @@ class TestPublishMacos(unittest.TestCase):
         }, expect_code=1, expect_stderr_contains="更新签名私钥不存在")
 
     def test_sign_update_must_be_found(self):
-        """2026-11-20 起 Sparkle appcast 与 v2 清单共用 SIGN_KEY，
-        SPARKLE_KEY 不再单独校验；缺失的是 Sparkle 的 sign_update 工具。"""
+        """清单与 appcast 是两把独立 key（SIGN_KEY / SPARKLE_KEY，均已在 setUp 备好）；
+        本条验证缺少 Sparkle 的 sign_update 工具时发布直接失败。"""
         home = Path(tempfile.mkdtemp())
         self.r.run(self.script, env_override={
             "DMG_PATH": self._fake_dmg(),
