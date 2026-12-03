@@ -13,6 +13,9 @@ namespace mote {
 // 两把独立密钥：清单密钥 2026-11-18 轮换，只用于 manifest.json 签名。
 // 私钥只在发布机 ~/.config/mote-updates/（ed25519_seed.b64）；
 // 轮换密钥 = 新 key_id + 新公钥随下一个客户端版本发布。
+// 单公钥路径同时固定 key id；keyring 路径则按外层/正文 key id 选钥。
+inline constexpr std::string_view kUpdateManifestKeyId = "2026-11";
+
 inline constexpr unsigned char kUpdateManifestPublicKey[32] = {
     0x97, 0x75, 0xc1, 0x26, 0xac, 0x23, 0x55, 0xc0, 0xc6, 0xb8, 0x20, 0x89,
     0x56, 0x0c, 0x94, 0x28, 0x68, 0x6b, 0xc4, 0x96, 0x32, 0x3f, 0x8b, 0x0a,
@@ -50,7 +53,8 @@ bool parseUpdateManifestEnvelope(std::string_view manifestText,
 // 信封先严格解码并验证原始 payload，再解析业务 JSON；不会重排 payload 后验签。
 bool verifyAndExtractUpdateManifest(std::string_view manifestText,
                                     const unsigned char publicKey[32],
-                                    VerifiedUpdateManifest *verified, std::string *error);
+                                    VerifiedUpdateManifest *verified, std::string *error,
+                                    std::string_view expectedKeyId = {});
 
 // 计算清单的 canonical bytes（去掉顶层 signature、键排序、紧凑、UTF-8），语义与
 // 发布端 Python json.dumps(sort_keys=True, separators=(",",":"), ensure_ascii=False)

@@ -248,6 +248,13 @@ class TestEnvelopeReleaseWiring(unittest.TestCase):
                 )
                 self.assertIn("verify", text)
                 self.assertIn("--manifest", text)
+                # 线上信封缺失/验签失败必须阻断发布，不能只打印警告后成功退出。
+                if name.endswith(".ps1"):
+                    self.assertIn('Fail "线上 manifest.sig', text)
+                    self.assertNotIn("✗ 线上 manifest.sig 异常", text)
+                else:
+                    self.assertIn("exit 1", text)
+                    self.assertIn("发布判失败", text)
 
     def test_ci_preserves_envelope_artifact_and_runs_tests(self):
         workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text()

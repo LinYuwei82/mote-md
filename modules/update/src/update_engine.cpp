@@ -241,7 +241,8 @@ void UpdateEngine::onManifest(int status, const std::string &body, const std::st
     const bool verified = config_.verifier
         ? config_.verifier(body, &verifiedManifest, &verifyError)
         : verifyAndExtractUpdateManifest(body, kUpdateManifestPublicKey,
-                                         &verifiedManifest, &verifyError);
+                                         &verifiedManifest, &verifyError,
+                                         kUpdateManifestKeyId);
     if (!verified || verifiedManifest.payload.empty()) {
         log("manifest signature invalid: %s", verifyError.c_str());
         const std::string reason = "更新清单验签失败，已放弃本次更新检查。";

@@ -24,6 +24,7 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import copy
 import json
 import sys
 from pathlib import Path
@@ -123,9 +124,12 @@ def _check_verified_payload(payload: bytes) -> None:
         _fail("信封 payload 不得内嵌旧顶层 signature")
 
 
-def verify_envelope(envelope: Dict[str, Any], public_key: bytes) -> bytes:
-    """验证信封签名并返回原始 payload 字节。"""
+def verify_envelope(envelope: Dict[str, Any], public_key: bytes,
+                    expected_key_id: str = "") -> bytes:
+    """验证信封 key id、签名并返回原始 payload 字节。"""
     payload, signature, key_id = decode_envelope(envelope)
+    if expected_key_id and key_id != expected_key_id:
+        _fail(f"信封 key_id={key_id} 与预期 {expected_key_id} 不一致")
     if not v2.ed25519_verify(public_key, payload, signature):
         _fail("信封签名验证失败（公钥不匹配、key_id 错误或 payload 被改动）")
     _check_verified_payload(payload)
@@ -133,10 +137,11 @@ def verify_envelope(envelope: Dict[str, Any], public_key: bytes) -> bytes:
 
 
 def compare_with_manifest(envelope: Dict[str, Any], manifest: Dict[str, Any],
-                         public_key: Optional[bytes] = None) -> bytes:
+                         public_key: Optional[bytes] = None,
+                         expected_key_id: str = "") -> bytes:
     """验证信封，并要求 payload/key_id/签名与旧 v2 清单完全同源。"""
-    payload = verify_envelope(envelope, public_key) if public_key is not None \
-        else decode_envelope(envelope)[0]
+    payload = verify_envelope(envelope, public_key, expected_key_id) \
+        if public_key is not None else decode_envelope(envelope)[0]
     if public_key is None:
         _check_verified_payload(payload)
     expected_body = _signed_body(manifest)
@@ -148,6 +153,39 @@ def compare_with_manifest(envelope: Dict[str, Any], manifest: Dict[str, Any],
     if envelope.get("signature") != manifest.get("signature"):
         _fail("信封 signature 与 manifest.json 不一致")
     return payload
+
+
+def rekey_manifest(manifest: Dict[str, Any], seed: bytes, key_id: str) -> Dict[str, Any]:
+    """换钥：只改顶层 key_id/updated_at 并用新种子重签，不改变发布策略。"""
+    if not key_id:
+        _fail("rekey 需要非空 --key-id")
+    _signed_body(manifest)  # 要求 v2 + 旧签名，避免对半成品操作
+    updated = copy.deepcopy(manifest)
+    updated.pop("signature", None)
+    updated["key_id"] = key_id
+    updated["updated_at"] = v2.now_iso()
+    signed = v2.sign_manifest(updated, seed)
+    v2.verify_manifest(signed, v2.ed25519_pubkey(seed))
+    return signed
+
+
+def command_rekey(args: argparse.Namespace) -> int:
+    path = Path(args.manifest)
+    manifest = _read_json(path)
+    seed = v2.load_private_seed(Path(args.key))
+    signed = rekey_manifest(manifest, seed, args.key_id)
+    out = Path(args.out) if args.out else path
+    out.write_text(json.dumps(signed, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+                   encoding="utf-8")
+    envelope = envelope_from_manifest(signed)
+    envelope_path = Path(args.envelope_out) if args.envelope_out \
+        else out.with_name("manifest.sig")
+    envelope_path.write_text(json.dumps(envelope, ensure_ascii=False, indent=2) + "\n",
+                             encoding="utf-8")
+    compare_with_manifest(envelope, signed, v2.ed25519_pubkey(seed), args.key_id)
+    print(f"已换钥重签：{out}（key_id={args.key_id}）")
+    print(f"同源信封已生成：{envelope_path}")
+    return 0
 
 
 def _public_key(args: argparse.Namespace) -> Optional[bytes]:
@@ -183,10 +221,11 @@ def command_verify(args: argparse.Namespace) -> int:
         _fail("verify 需要 --key 或 --pub")
     if args.manifest:
         manifest = _read_json(Path(args.manifest))
-        compare_with_manifest(envelope, manifest, public_key)
+        expected_key_id = args.expected_key_id or str(manifest.get("key_id", ""))
+        compare_with_manifest(envelope, manifest, public_key, expected_key_id)
         print(f"信封签名及与旧清单一致性验证通过：{args.envelope}")
     else:
-        verify_envelope(envelope, public_key)
+        verify_envelope(envelope, public_key, args.expected_key_id)
         print(f"信封签名验证通过：{args.envelope}")
     return 0
 
@@ -205,9 +244,19 @@ def build_parser() -> argparse.ArgumentParser:
     verify = sub.add_parser("verify", help="验证信封，可同时与旧 manifest.json 交叉核对")
     verify.add_argument("--envelope", required=True)
     verify.add_argument("--manifest", default="")
+    verify.add_argument("--expected-key-id", default="",
+                        help="可选：要求外层 key_id 等于该值；带 --manifest 时默认取旧清单 key_id")
     verify.add_argument("--key", default="")
     verify.add_argument("--pub", default="")
     verify.set_defaults(func=command_verify)
+
+    rekey = sub.add_parser("rekey", help="Mote 换钥：更新 key_id 并用新私钥重签，同时生成信封")
+    rekey.add_argument("--manifest", required=True)
+    rekey.add_argument("--key", required=True, help="新 Ed25519 私钥（PEM 或种子）")
+    rekey.add_argument("--key-id", required=True)
+    rekey.add_argument("--out", default="", help="默认覆盖输入 manifest.json")
+    rekey.add_argument("--envelope-out", default="", help="默认与输出 JSON 同目录 manifest.sig")
+    rekey.set_defaults(func=command_rekey)
     return parser
 
 

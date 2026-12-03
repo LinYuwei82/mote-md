@@ -523,15 +523,24 @@ else
 
   CODE="$(curl -s -o /tmp/mote-manifest-check.sig -w '%{http_code}' "$ENVELOPE_URL")"
   echo "  GET $ENVELOPE_URL → HTTP $CODE"
-  if [ "$CODE" = "200" ] && curl -fsS "$MANIFEST_URL" -o /tmp/mote-manifest-check.json; then
-    python3 "$REPO_ROOT/tools/release/manifest_envelope.py" verify \
-      --envelope /tmp/mote-manifest-check.sig \
-      --manifest /tmp/mote-manifest-check.json --key "$SIGN_KEY" \
-      && echo "  ✓ 线上 manifest.sig 签名及与 manifest.json 的一致性通过" \
-      || echo "  ✗ 线上 manifest.sig 异常，请立即同步双清单或回滚"
-  else
-    echo "  ✗ 线上 manifest.sig 不可访问或旧清单无法再次下载；新版客户端可能回退失败"
+  if [ "$CODE" != "200" ]; then
+    echo "  ✗ 线上 manifest.sig 不可访问；发布判失败，请按回滚 Runbook 立即补齐双清单" >&2
+    rm -f /tmp/mote-manifest-check.sig /tmp/mote-manifest-check.json
+    exit 1
   fi
+  if ! curl -fsS "$MANIFEST_URL" -o /tmp/mote-manifest-check.json; then
+    echo "  ✗ 无法重新下载线上 manifest.json，不能完成双格式一致性校验" >&2
+    rm -f /tmp/mote-manifest-check.sig /tmp/mote-manifest-check.json
+    exit 1
+  fi
+  if ! python3 "$REPO_ROOT/tools/release/manifest_envelope.py" verify \
+      --envelope /tmp/mote-manifest-check.sig \
+      --manifest /tmp/mote-manifest-check.json --key "$SIGN_KEY"; then
+    echo "  ✗ 线上 manifest.sig 签名或双格式一致性异常；发布判失败，请按回滚 Runbook 修复" >&2
+    rm -f /tmp/mote-manifest-check.sig /tmp/mote-manifest-check.json
+    exit 1
+  fi
+  echo "  ✓ 线上 manifest.sig 签名及与 manifest.json 的一致性通过"
   rm -f /tmp/mote-manifest-check.sig /tmp/mote-manifest-check.json
 
   if [ -n "$NOTES_URL" ]; then

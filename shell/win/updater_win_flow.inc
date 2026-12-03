@@ -134,7 +134,8 @@ void begin_download(HWND hwnd, const UpdateTarget &target, const std::string &ma
             std::string verify_error;
             mote::VerifiedUpdateManifest verified_manifest;
             if (!verifyAndExtractUpdateManifest(raw->manifest_text, kUpdateManifestPublicKey,
-                                                &verified_manifest, &verify_error)
+                                                &verified_manifest, &verify_error,
+                                                kUpdateManifestKeyId)
                 || verified_manifest.payload.empty()) {
                 ok = false;
                 raw->error = L"更新清单验签失败，已放弃更新。";

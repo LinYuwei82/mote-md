@@ -449,21 +449,20 @@ if ($SkipUpload) {
         Write-Host "  ✗ manifest.json 不可访问：$($_.Exception.Message)"
     }
 
+    $envelopeLive = Join-Path $env:TEMP "mote-manifest-live.sig"
+    $manifestLive = Join-Path $env:TEMP "mote-manifest-live.json"
     try {
-        $envelopeLive = Join-Path $env:TEMP "mote-manifest-live.sig"
-        $manifestLive = Join-Path $env:TEMP "mote-manifest-live.json"
         Invoke-WebRequest -Uri $EnvelopeUrl -OutFile $envelopeLive -UseBasicParsing -TimeoutSec 30
         Invoke-WebRequest -Uri $ManifestUrl -OutFile $manifestLive -UseBasicParsing -TimeoutSec 30
-        & $python (Join-Path $root "tools\release\manifest_envelope.py") verify `
-            --envelope $envelopeLive --manifest $manifestLive --key $signKeyPath
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "  ✓ 线上 manifest.sig 签名及与 manifest.json 的一致性通过"
-        } else {
-            Write-Host "  ✗ 线上 manifest.sig 异常，请立即同步双清单或回滚"
-        }
     } catch {
-        Write-Host "  ✗ 线上 manifest.sig 不可访问或旧清单无法再次下载：$($_.Exception.Message)"
+        Fail "线上 manifest.sig 或 manifest.json 无法下载，双格式发布校验失败：$($_.Exception.Message)"
     }
+    & $python (Join-Path $root "tools\release\manifest_envelope.py") verify `
+        --envelope $envelopeLive --manifest $manifestLive --key $signKeyPath
+    if ($LASTEXITCODE -ne 0) {
+        Fail "线上 manifest.sig 签名或双格式一致性异常；请按回滚 Runbook 立即修复"
+    }
+    Write-Host "  ✓ 线上 manifest.sig 签名及与 manifest.json 的一致性通过"
 
     if ($SetupFull) {
         try {

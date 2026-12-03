@@ -776,6 +776,9 @@ static void testSignedEnvelope()
     CHECK(!mote::verifyAndExtractUpdateManifest(
         makeEnvelope(wrongPayload, signatureB64->asString(), keyId->asString()),
         kTestPublicKey, &verified, &error));
+    CHECK(!mote::verifyAndExtractUpdateManifest(envelopeText, kTestPublicKey, &verified,
+                                                 &error, "another-key"));
+    CHECK(error.find("key_id") != std::string::npos);
     CHECK(!mote::verifyAndExtractUpdateManifest(
         makeEnvelope(payloadB64->asString(), "AAAA", keyId->asString()),
         kTestPublicKey, &verified, &error));
@@ -1814,6 +1817,30 @@ static void testUpdateEnvelopeFallback()
         CHECK_EQ(fetcher.urls.size(), std::size_t(1));
         CHECK_EQ(installer.installs, 1);
         CHECK_EQ(installer.lastManifestText, signedEnvelope);
+    }
+
+    // 密码学签名有效但业务 payload 非法：必须走到 parse 失败，仍不得回退/提示/安装。
+    {
+        // payload="{}" 的标准 Base64；签名由公开 RFC 测试种子生成，对应 kTestPublicKey。
+        const std::string payloadB64 = "e30=";
+        const std::string signatureB64 =
+            "tvQTIjfi/SekXO0NN9bfW8vQf2QEJ6/c3lpNqhqh925/94JNpY3yy7ATshfjpVEEkcLk19TfIQoIMGSOb9z6Cw==";
+        const std::string envelope = "{\"payload\":" + mote::quoteJson(payloadB64)
+            + ",\"signature\":" + mote::quoteJson(signatureB64)
+            + ",\"key_id\":\"2026-11\"}";
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        mote::UpdateEngineConfig config = engineConfig();
+        config.verifier = [](const std::string &text, mote::VerifiedUpdateManifest *verified,
+                             std::string *error) {
+            return mote::verifyAndExtractUpdateManifest(text, kTestPublicKey, verified, error);
+        };
+        mote::UpdateEngine engine(std::move(config), fetcher, store, ui, installer, nullptr);
+        engine.checkNow(1000);
+        fetcher.respond(200, envelope);
+        CHECK(!engine.isChecking());
+        CHECK_EQ(fetcher.urls.size(), std::size_t(1));
+        CHECK_EQ(ui.prompts.size(), std::size_t(0));
+        CHECK_EQ(installer.installs, 0);
     }
 
     // 无 .json 后缀的本地联调 URL 也必须得到不同的 .sig 地址。

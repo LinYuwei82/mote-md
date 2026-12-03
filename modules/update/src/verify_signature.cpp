@@ -291,7 +291,8 @@ bool parseUpdateManifestEnvelope(std::string_view manifestText,
 
 bool verifyAndExtractUpdateManifest(std::string_view manifestText,
                                     const unsigned char publicKey[32],
-                                    VerifiedUpdateManifest *verified, std::string *error)
+                                    VerifiedUpdateManifest *verified, std::string *error,
+                                    std::string_view expectedKeyId)
 {
     if (verified == nullptr) {
         setError(error, "更新清单输出参数为空");
@@ -302,6 +303,12 @@ bool verifyAndExtractUpdateManifest(std::string_view manifestText,
     UpdateManifestEnvelopeData data;
     if (!parseUpdateManifestEnvelope(manifestText, &data, error))
         return false;
+    // expectedKeyId 只约束新信封；旧 v2 的 key_id 仍保持可选/仅用于 keyring 选钥的原语义。
+    if (data.format == UpdateManifestFormat::SignedEnvelope
+        && !expectedKeyId.empty() && data.key_id != expectedKeyId) {
+        setError(error, "更新信封 key_id 与客户端内置信任密钥不一致");
+        return false;
+    }
     if (!verifyEd25519Bytes(data.message, data.signature, publicKey, error))
         return false;
 

@@ -66,12 +66,28 @@ class ManifestEnvelopeTest(unittest.TestCase):
                 with self.assertRaises(v2.ManifestError):
                     envelope_tool.verify_envelope(changed, self.public_key)
 
-    def test_key_id_change_detected_by_cross_format_or_keyring_check(self) -> None:
+    def test_wrong_expected_key_id_rejected(self) -> None:
         changed = copy.deepcopy(self.envelope)
         changed["key_id"] = "other-key"
-        # 单公钥 verify 不负责声明 key id 是否匹配；发布交叉核对必须发现漂移。
         with self.assertRaises(v2.ManifestError):
-            envelope_tool.compare_with_manifest(changed, self.manifest, self.public_key)
+            envelope_tool.verify_envelope(changed, self.public_key, "2026-11")
+        # 即使签名仍由同一公钥产生，也不能在预期 key id 不一致时通过。
+        with self.assertRaises(v2.ManifestError):
+            envelope_tool.verify_envelope(self.envelope, self.public_key, "other-key")
+
+    def test_rekey_changes_only_key_metadata_and_resigns_both_formats(self) -> None:
+        new_seed = bytes.fromhex("4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb")
+        original_platforms = copy.deepcopy(self.manifest["platforms"])
+        signed = envelope_tool.rekey_manifest(self.manifest, new_seed, "2026-12")
+        self.assertEqual(signed["key_id"], "2026-12")
+        self.assertEqual(signed["platforms"], original_platforms)
+        self.assertNotEqual(signed["signature"], self.manifest["signature"])
+        envelope = envelope_tool.envelope_from_manifest(signed)
+        payload = envelope_tool.verify_envelope(
+            envelope, v2.ed25519_pubkey(new_seed), "2026-12")
+        self.assertEqual(payload, v2.canonical_bytes({
+            **{k: v for k, v in signed.items() if k != "signature"},
+        }))
 
     def test_wrong_key_rejected(self) -> None:
         other_seed = bytes.fromhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f61")
