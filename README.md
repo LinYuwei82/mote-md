@@ -80,10 +80,10 @@ DMG 与 zip 的真实大小和 SHA256；Fenestra 客户端下载 zip、复验清
 `resources/Sparkle.framework`。`publish_macos.sh` 默认 `MAC_UPDATE_MODE=fenestra`，
 只有显式设置 `MAC_UPDATE_MODE=sparkle` 才生成/上传 appcast。
 
-**从已安装 Sparkle 旧版迁移：**旧客户端的自动更新依赖 appcast 和旧包渠道，
-不能保证识别新的 Fenestra zip/签名信封。请从官网下载新 DMG，退出旧 Mote 后
-拖入“应用程序”完成一次性手动覆盖；首次启动 Fenestra 版之后，才使用上述原生
-zip 更新。不要宣称旧版可无感迁移。
+**从已安装 Sparkle 旧版迁移：**已安装旧版本的用户需要手动下载安装，不会自动升级。
+旧客户端的自动更新依赖 appcast 和旧包渠道，不能保证识别新的 Fenestra zip/签名信封。
+请从官网下载新 DMG，退出旧 Mote 后拖入“应用程序”完成一次性手动覆盖；首次启动
+Fenestra 版之后，才使用上述原生 zip 更新。不要宣称旧版可无感迁移。
 
 `tools/preflight.sh` 可在干净构建后跑一次启动冒烟。
 

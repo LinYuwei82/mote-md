@@ -544,7 +544,7 @@ Windows 端分页由 Chromium 决定。
 | Windows（安装版） | 应用内下载 | 清单 Ed25519 + 更新包 SHA256 | 静默安装 → 自动重启 |
 | Windows（绿色版） | 应用内下载 | 清单 Ed25519 + 更新包 SHA256 | 打开所在文件夹 → 解压覆盖 |
 
-macOS 与 Windows 共用更新检查、提示与判定逻辑；Fenestra 版 macOS 在替换前会检查未保存文档。旧 Sparkle 版不能保证直接识别 Fenestra 的新 zip/渠道：首次迁移请从官网下载新 DMG，退出旧 Mote 后拖入“应用程序”覆盖；之后才能使用原生自动更新。
+macOS 与 Windows 共用更新检查、提示与判定逻辑；Fenestra 版 macOS 在替换前会检查未保存文档。已安装旧版本的用户需要手动下载安装，不会自动升级：旧 Sparkle 版不能保证直接识别 Fenestra 的新 zip/渠道，首次迁移请从官网下载新 DMG，退出旧 Mote 后拖入“应用程序”覆盖；之后才能使用原生自动更新。
 
 ### 19.4 macOS 隔离路径提示
 
