@@ -631,6 +631,11 @@ else()
     set(CMAKE_OBJCXX_STANDARD_REQUIRED "${_mote_saved_objcxx_required}")
 
     set(MOTE_FENESTRA_EXECUTABLE_NAME "MoteFenestra")
+    # Fenestra 壳不使用 Sparkle/appcast：直接读取 v2 manifest.json。
+    # MOTE_UPDATE_URL 仍可在运行时覆盖（本地联调）。
+    set(MOTE_UPDATE_MANIFEST_URL
+      "https://dl.xiaotu.online/mote/updates/stable/manifest.json"
+      CACHE STRING "Fenestra macOS 壳的 v2 更新清单地址")
     configure_file(
       "${MOTE_SHELL_FENESTRA_MAC}/Info.plist.in"
       "${CMAKE_CURRENT_BINARY_DIR}/Info-fenestra.plist"
@@ -644,7 +649,7 @@ else()
       # 纯 AppKit 的对话框与导出图片内联，与旧壳共用实现，不复制一份。
       ${MOTE_SHELL_MAC}/dialogs.mm
       ${MOTE_SHELL_MAC}/html_export.mm
-      # 更新壳：清单拉取/验签走 Fenestra，下载与安装仍交给 Sparkle。
+      # 更新壳：清单拉取/验签走 Fenestra；确认后打开 DMG 手动安装，不链接 Sparkle。
       ${MOTE_SHELL_MAC}/updater.mm
       ${MOTE_WEB_FILES}
       ${MOTE_FONT_FILES}
@@ -677,7 +682,7 @@ else()
       MOTE_VERSION="${MOTE_VERSION}"
       MOTE_BUILD=${MOTE_BUILD}
       MOTE_FENESTRA_UPDATER=1
-      MOTE_SPARKLE_PUBKEY_B64="${MOTE_SPARKLE_PUBKEY}")
+      MOTE_UPDATE_MANIFEST_URL="${MOTE_UPDATE_MANIFEST_URL}")
 
     target_link_libraries(MoteFenestra PRIVATE
       mote_core
@@ -688,22 +693,12 @@ else()
       "-framework WebKit"
       "-framework UniformTypeIdentifiers")
 
-    if(MOTE_SPARKLE_ENABLED)
-      target_link_libraries(MoteFenestra PRIVATE
-        "-F${MOTE_REPO_ROOT}/resources"
-        "-framework Sparkle")
-      target_compile_options(MoteFenestra PRIVATE "-F${MOTE_REPO_ROOT}/resources")
-      target_link_options(MoteFenestra PRIVATE
-        "-Wl,-rpath,@executable_path/../Frameworks")
-      target_include_directories(MoteFenestra PRIVATE
-        "${MOTE_SPARKLE_FRAMEWORK}/Headers")
-      add_custom_command(TARGET MoteFenestra POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-          "$<TARGET_BUNDLE_CONTENT_DIR:MoteFenestra>/Frameworks"
-        COMMAND ditto "${MOTE_SPARKLE_FRAMEWORK}"
-          "$<TARGET_BUNDLE_CONTENT_DIR:MoteFenestra>/Frameworks/Sparkle.framework"
-        COMMENT "Copy Sparkle.framework into MoteFenestra.app (symlinks resolved)")
-    endif()
+    # 不在此链接或拷贝 Sparkle：Fenestra 壳只使用 v2 manifest + DMG 手动安装。
+    # 清掉旧构建树遗留的副本，避免增量构建把已废弃 framework 继续带进 app。
+    add_custom_command(TARGET MoteFenestra POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E rm -rf
+        "$<TARGET_BUNDLE_CONTENT_DIR:MoteFenestra>/Frameworks/Sparkle.framework"
+      COMMENT "Remove stale Sparkle.framework from MoteFenestra.app")
 
     add_dependencies(MoteFenestra mote_editor_bundle mote_editor_css_bundle)
   endif()

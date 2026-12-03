@@ -1,6 +1,5 @@
 #include "mote/update_fenestra.h"
 
-#include "core/base64.h"
 #include "core/json.h"
 #include "mote/verify_signature.h"
 
@@ -50,19 +49,11 @@ const char *KeyErrorText(fns::updater::UpdateError code)
 
 } // namespace
 
-fns::updater::Keyring makeUpdateKeyring(std::string_view appcast_pub_b64)
+fns::updater::Keyring makeUpdateKeyring()
 {
     fns::updater::Keyring keyring;
     keyring.add({kManifestKeyId, fns::updater::KeyPurpose::Manifest,
                  HexFromBytes(kUpdateManifestPublicKey, sizeof(kUpdateManifestPublicKey))});
-
-    if (!appcast_pub_b64.empty()) {
-        const std::vector<std::uint8_t> decoded = base64Decode(appcast_pub_b64);
-        if (decoded.size() == 32) {
-            keyring.add({kAppcastKeyId, fns::updater::KeyPurpose::Appcast,
-                         HexFromBytes(decoded.data(), decoded.size())});
-        }
-    }
     return keyring;
 }
 

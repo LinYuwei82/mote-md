@@ -57,27 +57,31 @@ find "$APP_STAGE" -name '.DS_Store' -delete
 xattr -cr "$APP_STAGE"
 strip -x "$APP_STAGE/Contents/MacOS/$APP_NAME" 2>/dev/null || true
 
-# ---- 产物完整性门禁：Sparkle.framework 必须存在 ----
-# 缺 framework 时自动更新会退化为浏览器下载，出包前硬性拦截。
+# ---- 产物完整性门禁：Fenestra 壳不得携带 Sparkle ----
+# 清理旧增量构建可能遗留的 framework；CMake POST_BUILD 也会清理，这里对暂存包再兜底。
 SPARKLE_FW="$APP_STAGE/Contents/Frameworks/Sparkle.framework"
-if [ ! -d "$SPARKLE_FW" ]; then
-    echo "拒绝打包：$SPARKLE_FW 不存在！" >&2
-    echo "  请确认 resources/Sparkle.framework 存在，且 MOTE_RELEASE_BUILD=ON 时 CMake 未降级为 WARNING" >&2
+rm -rf "$SPARKLE_FW"
+if [ -e "$SPARKLE_FW" ]; then
+    echo "拒绝打包：无法移除 $SPARKLE_FW" >&2
+    exit 1
+fi
+if otool -L "$APP_STAGE/Contents/MacOS/$APP_NAME" | grep -q 'Sparkle.framework'; then
+    echo "拒绝打包：可执行文件仍链接 Sparkle.framework" >&2
+    exit 1
+fi
+if plutil -extract SUFeedURL raw "$APP_STAGE/Contents/Info.plist" >/dev/null 2>&1 \
+    || plutil -extract SUPublicEDKey raw "$APP_STAGE/Contents/Info.plist" >/dev/null 2>&1; then
+    echo "拒绝打包：Fenestra Info.plist 仍含 Sparkle 更新键" >&2
     exit 1
 fi
 APP_SIZE_KB=$(du -sk "$APP_STAGE" | awk '{print $1}')
 if [ "$APP_SIZE_KB" -lt 1024 ]; then
-    echo "拒绝打包：.app 体积过小（${APP_SIZE_KB} KB，含 Sparkle.framework 应 > 1024 KB）" >&2
+    echo "拒绝打包：.app 体积过小（${APP_SIZE_KB} KB，应 > 1024 KB）" >&2
     exit 1
 fi
 
 echo "==> 签名 $SIGN_IDENTITY"
 SIGN_NAME="Developer ID Application: $SIGN_IDENTITY"
-# Sparkle.framework 内含 Updater.app / XPCServices 等嵌套 bundle，
-# 必须先 --deep 签子 framework，再签 .app 主体，否则公证失败。
-codesign --force --sign "$SIGN_NAME" --options runtime --timestamp \
-    --entitlements "$ROOT/packaging/entitlements.plist" --deep "$SPARKLE_FW"
-codesign --verify --deep --strict "$SPARKLE_FW"
 codesign --force --sign "$SIGN_NAME" \
     --options runtime --timestamp \
     --entitlements "$ROOT/packaging/entitlements.plist" "$APP_STAGE"

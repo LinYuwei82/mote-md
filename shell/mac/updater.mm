@@ -1,8 +1,9 @@
 #import "updater.h"
 
-// macOS 更新适配器：只实现「网络 / 持久化 / 原生弹窗 / Sparkle 安装」四件事，
+// macOS 更新适配器：只实现「网络 / 持久化 / 原生弹窗 / 安装入口」四件事，
 // 状态机（时机、节流、验签→解析→判定、跳过规则、文案）全部在 mote::UpdateEngine，
 // 与 Windows 共用同一份，见 modules/update/include/mote/update_engine.h。
+// 旧 Mote 壳由 Sparkle 安装；MoteFenestra 不链接 Sparkle，确认后打开 DMG 手动安装。
 
 #include "mote/update_engine.h"
 
@@ -10,10 +11,9 @@
 #include "fns/updater/http.h"
 #include "fns/updater/keyring.h"
 #include "mote/update_fenestra.h"
-// Sparkle EdDSA 公钥由 CMake 注入（与 Info.plist 的 SUPublicEDKey 同源）；
-// 缺失时不登记 Appcast 密钥，清单验签不受影响。
-#ifndef MOTE_SPARKLE_PUBKEY_B64
-#define MOTE_SPARKLE_PUBKEY_B64 ""
+#ifndef MOTE_UPDATE_MANIFEST_URL
+#define MOTE_UPDATE_MANIFEST_URL \
+    "https://dl.xiaotu.online/mote/updates/stable/manifest.json"
 #endif
 #endif
 
@@ -24,7 +24,10 @@
 #include <string>
 #include <utility>
 
-#if __has_include(<Sparkle/Sparkle.h>)
+#if defined(MOTE_FENESTRA_UPDATER)
+// Fenestra 壳明确不使用 Sparkle，即使机器上存在其头文件也不引入。
+#define MOTE_HAS_SPARKLE 0
+#elif __has_include(<Sparkle/Sparkle.h>)
 #import <Sparkle/Sparkle.h>
 #define MOTE_HAS_SPARKLE 1
 #else
@@ -225,12 +228,20 @@ public:
 
 class MacInstaller : public mote::PlatformInstaller {
 public:
-    std::function<void()> triggerSparkle; // 由 MoteUpdater 注入
+#if !defined(MOTE_FENESTRA_UPDATER)
+    std::function<void()> triggerSparkle; // 仅旧 Mote 壳：由 MoteUpdater 注入
+#endif
 
     bool preflight(std::string *title, std::string *body) override
     {
+#if defined(MOTE_FENESTRA_UPDATER)
+        // 手动 DMG 安装不替换当前运行中的 bundle，不受 AppTranslocation 限制。
+        (void)title;
+        (void)body;
+        return true;
+#else
         // Gatekeeper 会把带 quarantine 的应用放到 AppTranslocation 只读路径运行，
-        // 此时 Sparkle 无法替换 bundle。提前识别，给出可执行的指引。
+        // Sparkle 无法替换 bundle。提前识别，给出可执行的指引。
         if ([NSBundle.mainBundle.bundlePath containsString:@"/AppTranslocation/"]) {
             *title = "需要先移动到“应用程序”";
             *body = "Mote 正在从系统临时位置运行，无法自动安装。\n\n"
@@ -238,6 +249,7 @@ public:
             return false;
         }
         return true;
+#endif
     }
 
     long long preferredArtifactSize(const mote::UpdateManifest &manifest) override
@@ -247,7 +259,26 @@ public:
 
     void install(const mote::UpdateManifest &manifest, const std::string &) override
     {
-#if MOTE_HAS_SPARKLE
+#if defined(MOTE_FENESTRA_UPDATER)
+        // 清单已由 UpdateEngine 验签；这里只打开其中的 DMG，不执行自动替换。
+        ShellLog("open DMG from verified manifest for manual install version=%s",
+                 manifest.version.c_str());
+        NSString *url = ToStr(manifest.dmg.url);
+        NSURL *dmgUrl = url.length > 0 ? [NSURL URLWithString:url] : nil;
+        if (dmgUrl == nil || ![[NSWorkspace sharedWorkspace] openURL:dmgUrl]) {
+            NSAlert *alert = [[NSAlert alloc] init];
+            alert.messageText = @"无法打开下载地址";
+            alert.informativeText = @"请前往 Mote 官网手动下载最新 DMG。";
+            [alert addButtonWithTitle:@"好"];
+            [alert runModal];
+            return;
+        }
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.messageText = @"请手动完成更新";
+        alert.informativeText = @"已打开更新 DMG。请退出 Mote，将新版本拖入“应用程序”文件夹替换旧版本，然后重新打开。";
+        [alert addButtonWithTitle:@"好"];
+        [alert runModal];
+#elif MOTE_HAS_SPARKLE
         ShellLog("install via Sparkle version=%s", manifest.version.c_str());
         if (triggerSparkle)
             triggerSparkle();
@@ -265,12 +296,16 @@ public:
     }
 };
 
-// 清单地址：MOTE_UPDATE_URL 覆盖（本地联调），否则从 SUFeedURL 推导同目录 manifest.json
+// 清单地址：MOTE_UPDATE_URL 覆盖（本地联调）。
+// Fenestra 使用编译期 manifest URL；旧 Mote 壳继续从 SUFeedURL 推导同目录清单。
 std::string ResolveManifestUrl()
 {
     const char *overrideUrl = std::getenv("MOTE_UPDATE_URL");
     if (overrideUrl && *overrideUrl)
         return overrideUrl;
+#if defined(MOTE_FENESTRA_UPDATER)
+    return MOTE_UPDATE_MANIFEST_URL;
+#else
     NSString *feed = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"SUFeedURL"];
     if (feed.length == 0)
         return std::string();
@@ -279,6 +314,7 @@ std::string ResolveManifestUrl()
         return std::string();
     return FromStr([[feedUrl URLByDeletingLastPathComponent]
         URLByAppendingPathComponent:@"manifest.json"].absoluteString);
+#endif
 }
 
 } // namespace
@@ -358,15 +394,15 @@ std::string ResolveManifestUrl()
                                                     (long)os.minorVersion].UTF8String;
     config.os_label = "macOS";
     config.current_build = MOTE_BUILD;
-    config.install_note = "安装过程会退出并重新打开 Mote。";
 #if defined(MOTE_FENESTRA_UPDATER)
-    // 验签交给 Fenestra Keyring：清单密钥（Manifest 用途）与 Sparkle 公钥
-    // （Appcast 用途）分离，清单签名不能由 Appcast 密钥冒充。
-    static const fns::updater::Keyring updateKeyring =
-        mote::makeUpdateKeyring(MOTE_SPARKLE_PUBKEY_B64);
+    config.install_note = "将打开更新 DMG；请退出 Mote，将新版本拖入“应用程序”替换旧版本。";
+    // Fenestra 壳只登记 v2 清单密钥，不登记 Sparkle appcast 密钥。
+    static const fns::updater::Keyring updateKeyring = mote::makeUpdateKeyring();
     config.verifier = [](const std::string &text, std::string *error) {
         return mote::verifyUpdateManifestSignatureWithKeyring(text, updateKeyring, error);
     };
+#else
+    config.install_note = "安装过程会退出并重新打开 Mote。";
 #endif
     _engine = std::make_unique<mote::UpdateEngine>(
         std::move(config), *_fetcher, *_store, *_ui, *_installer, EngineLog);

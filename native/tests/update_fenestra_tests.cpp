@@ -92,9 +92,6 @@ static const unsigned char kSecondPublicKey[32] = {
 
 static const char kSecondSignedManifest[] = R"manifest({"manifest_version":2,"product":"mote","channel":"stable","key_id":"sparkle-test","updated_at":"2026-11-18T04:48:54Z","platforms":{"macos":{"version":"1.0.1","build":0,"min_os":"14.0","artifacts":{"dmg":{"url":"https://example.test/mote.dmg","size":14,"sha256":"abc"}}}},"signature":"ejXfgoGkkNoNjAlNYBPrZqZlu3bR7gdphf+9GVIjGZx27iCwRFf6g3lkQkCkyDsXMqbY6490wIJJzzrP24krCg=="})manifest";
 
-static const char kSparklePublicKeyBase64[] =
-    "HgCDvW0MQ32HFguQ/jW5fVtQh74lBsXMsyfo0sRLH1Y=";
-
 static std::string ToHex(const unsigned char *bytes, std::size_t size)
 {
     static constexpr char kDigits[] = "0123456789abcdef";
@@ -151,9 +148,9 @@ static void testProductionKeyring()
 {
     using fns::updater::KeyPurpose;
 
-    // 生产 keyring：清单密钥（编译期内嵌）+ Sparkle 公钥（Appcast 用途）。
-    const fns::updater::Keyring keyring = mote::makeUpdateKeyring(kSparklePublicKeyBase64);
-    CHECK_EQ(keyring.size(), std::size_t(2));
+    // 生产 keyring：只登记清单密钥；Fenestra 壳没有 appcast/Sparkle 密钥。
+    const fns::updater::Keyring keyring = mote::makeUpdateKeyring();
+    CHECK_EQ(keyring.size(), std::size_t(1));
 
     const auto manifest = keyring.select(KeyPurpose::Manifest, mote::kManifestKeyId);
     CHECK(manifest.has_value());
@@ -163,11 +160,8 @@ static void testProductionKeyring()
                        sizeof(mote::kUpdateManifestPublicKey)));
     }
 
-    const auto appcast = keyring.select(KeyPurpose::Appcast, mote::kAppcastKeyId);
-    CHECK(appcast.has_value());
-
-    // 用途隔离：Manifest 用途下没有 sparkle，Appcast 用途下也没有清单 key_id。
-    CHECK(!keyring.select(KeyPurpose::Manifest, mote::kAppcastKeyId).has_value());
+    // 用途隔离：Manifest 用途下没有 appcast 密钥，Appcast 用途为空。
+    CHECK(!keyring.select(KeyPurpose::Manifest, "sparkle").has_value());
     CHECK(!keyring.select(KeyPurpose::Appcast, mote::kManifestKeyId).has_value());
 
     // 生产密钥与测试向量的密钥不同：测试签名必须验不过（key_id 相同也不放行）。
@@ -176,9 +170,7 @@ static void testProductionKeyring()
     CHECK_EQ(error,
              std::string("更新清单签名验证失败（公钥不匹配或清单被改动）"));
 
-    // appcast 公钥缺失/非法时只登记清单密钥，清单验签不受影响。
-    CHECK_EQ(mote::makeUpdateKeyring("").size(), std::size_t(1));
-    CHECK_EQ(mote::makeUpdateKeyring("not-base64").size(), std::size_t(1));
+    CHECK_EQ(mote::makeUpdateKeyring().size(), std::size_t(1));
 }
 
 int main()

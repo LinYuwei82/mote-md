@@ -361,7 +361,7 @@ int main(int argc, const char *argv[])
         config.about.extensions.extra_fields = {
             {"版权", "© 2026 xiaotu · 小兔在线", ""},
             {"更新通道", "stable", ""},
-            {"安装形态", "Sparkle / DMG", ""},
+            {"安装形态", "Fenestra / DMG 手动安装", ""},
         };
         config.about.extensions.links = {
             {"官网与下载", "https://dl.xiaotu.online/mote/"},
