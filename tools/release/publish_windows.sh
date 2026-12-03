@@ -26,6 +26,7 @@
 #   SETUP_PATH=/path/to/setup.exe tools/release/publish_windows.sh
 #   BUILD=42 NOTES_URL=https://... tools/release/publish_windows.sh
 #   BUILD=42 ROLLOUT_PERCENT=10 tools/release/publish_windows.sh
+#   BUILD=42 WIN_UPDATE_MODE=fenestra tools/release/publish_windows.sh   # Fenestra 壳绿色包
 #   BUILD=42 MANDATORY=1 MANDATORY_REASON=SECURITY \
 #     tools/release/publish_windows.sh
 
@@ -42,6 +43,11 @@ echo "版本来源：$VERSION_SOURCE = $VERSION"
 
 CHANNEL="${CHANNEL:-stable}"
 case "$CHANNEL" in stable|beta) ;; *) echo "CHANNEL 必须是 stable/beta" >&2; exit 2 ;; esac
+
+# Windows 壳形态：默认 legacy（旧壳）；Fenestra Windows 发布链验收后显式切 fenestra，
+# guard preflight 会额外门禁绿色包内 WebView2Loader.dll 随包。
+WIN_UPDATE_MODE="${WIN_UPDATE_MODE:-legacy}"
+case "$WIN_UPDATE_MODE" in legacy|fenestra) ;; *) echo "WIN_UPDATE_MODE 必须是 legacy/fenestra" >&2; exit 2 ;; esac
 
 # 构建号：CI 由发布 tag 解析后通过 BUILD 传入；本地缺省时只读本项目根 BUILD.txt，
 # 不再从 git 计数或线上清单推算（2026-12-01 起三项目各自计数）。
@@ -190,6 +196,7 @@ python3 "$REPO_ROOT/tools/release/manifest_envelope.py" generate \
 GUARD_PY="${GUARD_PY:-$REPO_ROOT/tools/release/guard.py}"
 GUARD_ARGS=(
   --product "$PRODUCT_DIR" --kind win --channel "$CHANNEL"
+  --win-update "$WIN_UPDATE_MODE"
   --manifest "$MANIFEST_LOCAL" --pub-hex "$PUB_HEX" --build "$BUILD"
 # 注：guard.py 已移除 --schema 参数（argparse 无此选项），强制 v2
 )

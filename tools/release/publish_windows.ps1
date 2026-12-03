@@ -23,6 +23,7 @@
 #   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 -ZipPath dist\x.zip
 #   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 -Build 42
 #   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 -Rollout 10
+#   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 -WinUpdate fenestra  # Fenestra 壳绿色包
 #   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 `
 #       -Mandatory -MandatoryReason SECURITY -MandatoryDeadline 2026-12-01T00:00:00Z
 #
@@ -44,6 +45,7 @@ param(
     [switch]$Mandatory,
     [string]$MandatoryReason = "",
     [string]$MandatoryDeadline = "",
+    [ValidateSet("legacy", "fenestra")][string]$WinUpdate = "legacy",
     [switch]$SkipUpload
 )
 
@@ -334,6 +336,7 @@ if ($SetupFull) {
 } else {
     $guardArgs += @("--file", $ZipFull, "--name", $RemoteName)
 }
+if ($WinUpdate -ne "legacy") { $guardArgs += @("--win-update", $WinUpdate) }
 if ($SkipUpload) { $guardArgs += "--offline" }
 & $python (Join-Path $root "tools\release\guard.py") preflight @guardArgs
 if ($LASTEXITCODE -ne 0) { Fail "guard preflight 未通过（v2 命名/版本/覆盖/内嵌地址/签名）" }

@@ -44,7 +44,7 @@ for _stream in (sys.stdout, sys.stderr):
         except Exception:
             pass
 
-GUARD_VERSION = "1.2.0"  # +doctor 子命令, +glob/shutil/os imports
+GUARD_VERSION = "1.3.0"  # +--win-update fenestra：Windows Fenestra 绿色包 WebView2Loader.dll 门禁
 DEFAULT_BASE = "https://dl.xiaotu.online"
 
 PRODUCTS: Dict[str, Dict[str, Any]] = {
@@ -635,6 +635,29 @@ def check_win_embed(zip_path: Path, product: str, channel: str, base: str,
     ok(f"绿色包内嵌地址正确（{' 或 '.join(urls)}）")
 
 
+def check_win_fenestra(zip_path: Path, product: str) -> None:
+    """Fenestra Windows 壳动态链接 WebView2Loader（旧壳链 WebView2LoaderStatic），
+    dll 缺失则运行时直接起不来；同层于壳 EXE 也顺带标记这是 Fenestra 产物。"""
+    if product != "mote":
+        die("--win-update fenestra 目前仅支持 mote（小兔/DevCard 无 Fenestra Windows 壳）")
+    exe_name = product_spec(product)["win_embed_exe"].lower()
+    with zipfile.ZipFile(zip_path) as z:
+        names = [n.replace("\\", "/") for n in z.namelist()]
+        exe_dirs = {str(Path(n).parent) for n in names
+                    if Path(n).name.lower() == exe_name}
+        if not exe_dirs:
+            die(f"Fenestra 绿色包内没有 {exe_name}")
+        dll_dirs = {str(Path(n).parent) for n in names
+                    if Path(n).name.lower() == "webview2loader.dll"}
+        missing = sorted(exe_dirs - dll_dirs)
+        if missing:
+            die("Fenestra 绿色包缺与壳 EXE 同层的 WebView2Loader.dll：\n    "
+                + "\n    ".join(missing)
+                + "\n    Fenestra 走动态 loader（fns_copy_webview2_loader），"
+                  "旧壳才是静态链接；请用 Fenestra 目标重新打包")
+    ok("Fenestra 绿色包含与壳 EXE 同层的 WebView2Loader.dll")
+
+
 # ---------------------------------------------------------------- Windows build 二次校验（防清单/编译值漂移）
 
 # 产品→二进制内可搜索的构建号字符串前缀映射。
@@ -980,10 +1003,14 @@ def cmd_preflight(args: argparse.Namespace) -> int:
             check_mac_app_zip(Path(args.zip), version)
     else:
         zip_path = Path(args.zip) if args.zip else (Path(args.file) if args.file.lower().endswith(".zip") else None)
+        if args.win_update == "fenestra" and not zip_path:
+            die("Fenestra Windows 发布必须用 --zip 提供绿色包（setup.exe 与其同源，dll 检查以 zip 为准）")
         if zip_path:
             check_win_embed(zip_path, args.product, args.channel, base, schema)
         else:
             warn("未提供绿色包，跳过壳内嵌地址检查")
+        if args.win_update == "fenestra":
+            check_win_fenestra(zip_path, args.product)
         # EXE 内 build stamp 二次校验：
         # 绿色包 zip 和 setup.exe 里的壳是同一份编译产物——zip 里是裸 EXE 好扫，
         # setup.exe 是 Inno Setup 压缩包，直接扫字节会误报。两者同时存在时
@@ -1138,6 +1165,24 @@ def cmd_selftest() -> int:
         with zipfile.ZipFile(bad_zip, "w") as z:
             z.writestr("Mote-Windows/Mote.exe", b"https://dl.xiaotu.online/windows/stable/latest.json")
         _expect_error(lambda: check_win_embed(bad_zip, "mote", "stable", DEFAULT_BASE, "v1"), "旧构建产物"); n += 1
+
+    # Fenestra Windows 绿色包：WebView2Loader.dll 必须与壳 EXE 同层
+    with tempfile.TemporaryDirectory() as td:
+        fen = Path(td) / "mote-1.0.41-win64-portable.zip"
+        with zipfile.ZipFile(fen, "w") as z:
+            z.writestr("Mote-Windows/Mote.exe", b"https://dl.xiaotu.online/mote/updates/stable/manifest.json")
+            z.writestr("Mote-Windows/WebView2Loader.dll", b"MZ")
+        check_win_fenestra(fen, "mote"); n += 1
+        nodll = Path(td) / "mote-1.0.42-win64-portable.zip"
+        with zipfile.ZipFile(nodll, "w") as z:
+            z.writestr("Mote-Windows/Mote.exe", b"x")
+        _expect_error(lambda: check_win_fenestra(nodll, "mote"), "WebView2Loader.dll"); n += 1
+        nested = Path(td) / "mote-1.0.43-win64-portable.zip"
+        with zipfile.ZipFile(nested, "w") as z:
+            z.writestr("Mote-Windows/Mote.exe", b"x")
+            z.writestr("WebView2Loader.dll", b"MZ")  # 在 zip 根，不与 EXE 同层
+        _expect_error(lambda: check_win_fenestra(nested, "mote"), "同层"); n += 1
+        _expect_error(lambda: check_win_fenestra(fen, "xiaotu"), "仅支持 mote"); n += 1
 
     # ---- Schema v2 ----
     # Ed25519 固定向量（与 manifest_v2.py、cryptography 交叉验证后固化）
@@ -1411,6 +1456,8 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("--zip", help="win: 绿色包；mac: Fenestra 顶层 .app zip")
         s.add_argument("--mac-update", choices=["sparkle", "fenestra"], default="sparkle",
                        help="macOS 更新形态；fenestra 不要求 appcast/Sparkle 公钥")
+        s.add_argument("--win-update", choices=["legacy", "fenestra"], default="legacy",
+                       help="Windows 壳形态；fenestra 额外门禁绿色包内 WebView2Loader.dll 随包（仅 mote）")
         s.add_argument("--name", help="主产物远端文件名（本地名不规范时使用）")
         s.add_argument("--zip-name", help="绿色包远端文件名")
         s.add_argument("--channel", default="stable")
