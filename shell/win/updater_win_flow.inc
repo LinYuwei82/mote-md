@@ -132,8 +132,10 @@ void begin_download(HWND hwnd, const UpdateTarget &target, const std::string &ma
             // 判定链已在引擎里验过清单签名；这里对下载时使用的同一份
             // manifest_text 复验一次，属纵深防御（防判定后被内存篡改等极端情况）
             std::string verify_error;
-            if (!verifyUpdateManifestSignature(raw->manifest_text, kUpdateManifestPublicKey,
-                                               &verify_error)) {
+            mote::VerifiedUpdateManifest verified_manifest;
+            if (!verifyAndExtractUpdateManifest(raw->manifest_text, kUpdateManifestPublicKey,
+                                                &verified_manifest, &verify_error)
+                || verified_manifest.payload.empty()) {
                 ok = false;
                 raw->error = L"更新清单验签失败，已放弃更新。";
                 if (log_enabled())

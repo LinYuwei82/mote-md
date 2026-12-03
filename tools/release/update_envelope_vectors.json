@@ -1,0 +1,53 @@
+{
+  "public_key_hex": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+  "private_seed_hex": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+  "key_id": "2026-11",
+  "manifest": {
+    "manifest_version": 2,
+    "product": "mote",
+    "channel": "stable",
+    "key_id": "2026-11",
+    "updated_at": "2026-12-03T00:00:00Z",
+    "x_unicode": "中文更新 😀",
+    "platforms": {
+      "macos": {
+        "version": "1.0.9",
+        "build": 9,
+        "min_os": "14.0",
+        "rollout_percent": 100,
+        "artifacts": {
+          "dmg": {
+            "url": "https://example.test/mote-1.0.9-macos-arm64.dmg",
+            "size": 123,
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          },
+          "zip": {
+            "url": "https://example.test/mote-1.0.9-macos-arm64.zip",
+            "size": 120,
+            "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        }
+      },
+      "windows": {
+        "version": "1.0.9",
+        "build": 9,
+        "min_os": "10.0",
+        "rollout_percent": 100,
+        "artifacts": {
+          "portable": {
+            "url": "https://example.test/mote-1.0.9-win64-portable.zip",
+            "size": 456,
+            "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        }
+      }
+    },
+    "signature": "WVNiwU8JIiwZq3o94XgUbGWcj6sdPYSJ6faIlUe/m+xabYz2oYD2VDO49X9/wtE+aSoUKO0Pq7o8SUUqG/FXCw=="
+  },
+  "envelope": {
+    "payload": "eyJjaGFubmVsIjoic3RhYmxlIiwia2V5X2lkIjoiMjAyNi0xMSIsIm1hbmlmZXN0X3ZlcnNpb24iOjIsInBsYXRmb3JtcyI6eyJtYWNvcyI6eyJhcnRpZmFjdHMiOnsiZG1nIjp7InNoYTI1NiI6ImFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWEiLCJzaXplIjoxMjMsInVybCI6Imh0dHBzOi8vZXhhbXBsZS50ZXN0L21vdGUtMS4wLjktbWFjb3MtYXJtNjQuZG1nIn0sInppcCI6eyJzaGEyNTYiOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwic2l6ZSI6MTIwLCJ1cmwiOiJodHRwczovL2V4YW1wbGUudGVzdC9tb3RlLTEuMC45LW1hY29zLWFybTY0LnppcCJ9fSwiYnVpbGQiOjksIm1pbl9vcyI6IjE0LjAiLCJyb2xsb3V0X3BlcmNlbnQiOjEwMCwidmVyc2lvbiI6IjEuMC45In0sIndpbmRvd3MiOnsiYXJ0aWZhY3RzIjp7InBvcnRhYmxlIjp7InNoYTI1NiI6ImNjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2MiLCJzaXplIjo0NTYsInVybCI6Imh0dHBzOi8vZXhhbXBsZS50ZXN0L21vdGUtMS4wLjktd2luNjQtcG9ydGFibGUuemlwIn19LCJidWlsZCI6OSwibWluX29zIjoiMTAuMCIsInJvbGxvdXRfcGVyY2VudCI6MTAwLCJ2ZXJzaW9uIjoiMS4wLjkifX0sInByb2R1Y3QiOiJtb3RlIiwidXBkYXRlZF9hdCI6IjIwMjYtMTItMDNUMDA6MDA6MDBaIiwieF91bmljb2RlIjoi5Lit5paH5pu05pawIPCfmIAifQ==",
+    "signature": "WVNiwU8JIiwZq3o94XgUbGWcj6sdPYSJ6faIlUe/m+xabYz2oYD2VDO49X9/wtE+aSoUKO0Pq7o8SUUqG/FXCw==",
+    "key_id": "2026-11"
+  },
+  "payload": "{\"channel\":\"stable\",\"key_id\":\"2026-11\",\"manifest_version\":2,\"platforms\":{\"macos\":{\"artifacts\":{\"dmg\":{\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":123,\"url\":\"https://example.test/mote-1.0.9-macos-arm64.dmg\"},\"zip\":{\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":120,\"url\":\"https://example.test/mote-1.0.9-macos-arm64.zip\"}},\"build\":9,\"min_os\":\"14.0\",\"rollout_percent\":100,\"version\":\"1.0.9\"},\"windows\":{\"artifacts\":{\"portable\":{\"sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"size\":456,\"url\":\"https://example.test/mote-1.0.9-win64-portable.zip\"}},\"build\":9,\"min_os\":\"10.0\",\"rollout_percent\":100,\"version\":\"1.0.9\"}},\"product\":\"mote\",\"updated_at\":\"2026-12-03T00:00:00Z\",\"x_unicode\":\"中文更新 😀\"}"
+}

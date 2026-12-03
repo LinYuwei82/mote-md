@@ -10,6 +10,7 @@
 #include <string_view>
 
 #include "fns/updater/keyring.h"
+#include "mote/verify_signature.h"
 
 namespace mote {
 
@@ -19,13 +20,18 @@ inline constexpr const char *kManifestKeyId = "2026-11";
 // 构造只包含 v2 清单公钥的 Keyring。
 fns::updater::Keyring makeUpdateKeyring();
 
-// 用 keyring 验证 mote v2 更新清单的 Ed25519 签名：
-// 清单顶层 signature（base64 的 64 字节签名）+ 可选 key_id，canonical bytes 由
-// mote::canonicalUpdateManifestBytes 生成（与发布端逐字节一致）。
-// 清单非法、缺 signature、签名长度不对、找不到密钥或验签失败都返回 false，
-// error 给出中文原因。
+// 用 keyring 验证 Mote 更新清单，兼容两种外层：
+// 1) 旧 v2：顶层 signature + 可选 key_id，对 canonical bytes 验签；
+// 2) 信封：{payload,signature,key_id}，对 Base64 解码后的 payload 原始字节验签。
+// 清单非法、缺 signature、签名长度不对、找不到密钥或验签失败都返回 false。
 bool verifyUpdateManifestSignatureWithKeyring(std::string_view manifestText,
                                               const fns::updater::Keyring &keyring,
                                               std::string *error);
+
+// 同上联用入口：验签成功后返回已信任的 v2 payload 及外层格式，供解析与安装复验。
+bool verifyAndExtractUpdateManifestWithKeyring(std::string_view manifestText,
+                                               const fns::updater::Keyring &keyring,
+                                               VerifiedUpdateManifest *verified,
+                                               std::string *error);
 
 } // namespace mote

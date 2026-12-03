@@ -716,6 +716,83 @@ static void testVerifySignature()
                   "kUpdateManifestPublicKey must be 32 bytes");
 }
 
+static std::string readTestTextFile(const char *path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in.good())
+        return {};
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+static void testSignedEnvelope()
+{
+#ifdef MOTE_ENVELOPE_VECTORS
+    const std::string vectorText = readTestTextFile(MOTE_ENVELOPE_VECTORS);
+    CHECK(!vectorText.empty());
+    mote::JsonValue vectors;
+    CHECK(mote::parseJson(vectorText, vectors));
+    const JsonValue *envelope = vectors.find("envelope");
+    const JsonValue *payload = vectors.find("payload");
+    CHECK(envelope && payload);
+    if (!envelope || !payload)
+        return;
+    const JsonValue *payloadB64 = envelope->find("payload");
+    const JsonValue *signatureB64 = envelope->find("signature");
+    const JsonValue *keyId = envelope->find("key_id");
+    CHECK(payloadB64 && signatureB64 && keyId);
+    if (!payloadB64 || !signatureB64 || !keyId)
+        return;
+
+    auto makeEnvelope = [](const std::string &p, const std::string &s,
+                           const std::string &k) {
+        return "{\"payload\":" + mote::quoteJson(p)
+            + ",\"signature\":" + mote::quoteJson(s)
+            + ",\"key_id\":" + mote::quoteJson(k) + "}";
+    };
+    const std::string envelopeText = makeEnvelope(
+        payloadB64->asString(), signatureB64->asString(), keyId->asString());
+    std::string error;
+    mote::VerifiedUpdateManifest verified;
+    CHECK(mote::verifyAndExtractUpdateManifest(envelopeText, kTestPublicKey, &verified, &error));
+    CHECK(error.empty());
+    CHECK(verified.format == mote::UpdateManifestFormat::SignedEnvelope);
+    CHECK_EQ(verified.payload, payload->asString());
+    CHECK(verified.payload.find("\"signature\"") == std::string::npos);
+
+    // 旧 v2 仍输出同一份 canonical payload，且格式标记不变。
+    mote::VerifiedUpdateManifest oldVerified;
+    CHECK(mote::verifyAndExtractUpdateManifest(kSignedManifest, kTestPublicKey,
+                                               &oldVerified, &error));
+    CHECK(oldVerified.format == mote::UpdateManifestFormat::V2Json);
+    std::string expectedCanonical;
+    CHECK(mote::canonicalUpdateManifestBytes(kSignedManifest, &expectedCanonical, &error));
+    CHECK_EQ(oldVerified.payload, expectedCanonical);
+
+    const std::string wrongPayload = [&] {
+        std::string value = payloadB64->asString();
+        value[0] = value[0] == 'A' ? 'B' : 'A';
+        return value;
+    }();
+    CHECK(!mote::verifyAndExtractUpdateManifest(
+        makeEnvelope(wrongPayload, signatureB64->asString(), keyId->asString()),
+        kTestPublicKey, &verified, &error));
+    CHECK(!mote::verifyAndExtractUpdateManifest(
+        makeEnvelope(payloadB64->asString(), "AAAA", keyId->asString()),
+        kTestPublicKey, &verified, &error));
+    CHECK(!mote::verifyAndExtractUpdateManifest(
+        makeEnvelope("!!!=", signatureB64->asString(), keyId->asString()),
+        kTestPublicKey, &verified, &error));
+    CHECK(!mote::verifyAndExtractUpdateManifest(
+        R"({"signature":"AAAA","key_id":"2026-11"})", kTestPublicKey, &verified, &error));
+    CHECK(!mote::verifyAndExtractUpdateManifest("junk", kTestPublicKey, &verified, &error));
+
+    unsigned char wrongKey[32];
+    std::memcpy(wrongKey, kTestPublicKey, sizeof(wrongKey));
+    wrongKey[0] ^= 1;
+    CHECK(!mote::verifyAndExtractUpdateManifest(envelopeText, wrongKey, &verified, &error));
+#endif
+}
+
 static void testBase64()
 {
     const std::vector<std::uint8_t> hello = mote::base64Decode("aGVsbG8=");
@@ -1300,10 +1377,12 @@ namespace {
 struct FakeFetcher : mote::ManifestFetcher {
     std::vector<std::string> urls;
     mote::ManifestFetcher::Callback pending;
+    std::vector<mote::ManifestFetcher::Callback> callbacks;
     void asyncGet(const std::string &url, Callback done) override
     {
         urls.push_back(url);
-        pending = std::move(done);
+        pending = done;
+        callbacks.push_back(std::move(done));
     }
     void respond(int status, const std::string &body, const std::string &error = std::string())
     {
@@ -1397,10 +1476,18 @@ mote::UpdateEngine makeEngine(FakeFetcher &fetcher, FakeStore &store, FakeUi &ui
                               FakeInstaller &installer, bool verifyOk = true)
 {
     auto config = engineConfig();
-    config.verifier = [verifyOk](const std::string &, std::string *error) {
-        if (!verifyOk && error)
-            *error = "signature mismatch";
-        return verifyOk;
+    config.verifier = [verifyOk](const std::string &text,
+                                 mote::VerifiedUpdateManifest *verified,
+                                 std::string *error) {
+        if (!verifyOk) {
+            if (error)
+                *error = "signature mismatch";
+            return false;
+        }
+        // 测试 body 本身就是未签名的 v2 业务 JSON；模拟已验证 payload。
+        verified->format = mote::UpdateManifestFormat::V2Json;
+        verified->payload = text;
+        return true;
     };
     return mote::UpdateEngine(std::move(config), fetcher, store, ui, installer, nullptr);
 }
@@ -1424,17 +1511,21 @@ static void testUpdateEngine()
         CHECK(!store.getString(mote::update_keys::kLastCheckAt).empty());
     }
 
-    // 2) 网络失败：交互提示原因；非交互静默
+    // 2) 网络失败：信封先失败并回退；旧清单也失败后，交互提示、非交互静默
     {
         FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
         auto engine = makeEngine(fetcher, store, ui, installer);
         engine.checkNow(std::time(nullptr));
+        fetcher.respond(0, "", "信封无法连接");
+        CHECK(engine.isChecking());
+        CHECK_EQ(fetcher.urls.size(), static_cast<size_t>(2));
         fetcher.respond(0, "", "无法连接更新服务器");
         CHECK_EQ(ui.alerts.size(), static_cast<size_t>(1));
         CHECK_EQ(ui.alerts[0].second, std::string("无法连接更新服务器"));
         store.values.clear();
         ui.alerts.clear();
         engine.tick(std::time(nullptr));
+        fetcher.respond(500, "");
         fetcher.respond(500, "");
         CHECK_EQ(ui.alerts.size(), static_cast<size_t>(0));
     }
@@ -1605,6 +1696,162 @@ static void testUpdateEngine()
     }
 }
 
+static std::string loadSignedEnvelopeVector()
+{
+#ifdef MOTE_ENVELOPE_VECTORS
+    const std::string vectorText = readTestTextFile(MOTE_ENVELOPE_VECTORS);
+    mote::JsonValue vectors;
+    if (vectorText.empty() || !mote::parseJson(vectorText, vectors))
+        return {};
+    const mote::JsonValue *envelope = vectors.find("envelope");
+    if (!envelope)
+        return {};
+    const mote::JsonValue *payload = envelope->find("payload");
+    const mote::JsonValue *signature = envelope->find("signature");
+    const mote::JsonValue *keyId = envelope->find("key_id");
+    if (!payload || !signature || !keyId)
+        return {};
+    return "{\"payload\":" + mote::quoteJson(payload->asString())
+        + ",\"signature\":" + mote::quoteJson(signature->asString())
+        + ",\"key_id\":" + mote::quoteJson(keyId->asString()) + "}";
+#else
+    return {};
+#endif
+}
+
+static void testUpdateEnvelopeFallback()
+{
+    const std::string envelopeUrl = "https://example.test/manifest.sig";
+    const std::string legacyUrl = "https://example.test/manifest.json";
+    const std::string good = makeManifest("1.0.25");
+
+    // 传输/HTTP/空 body 失败：各回退一次，旧清单成功后正常判定。
+    struct TransportCase { int status; std::string body; std::string error; };
+    const std::vector<TransportCase> cases = {
+        {0, "", "timeout"}, {500, "", ""}, {404, "", ""}, {200, "", ""},
+    };
+    for (const auto &c : cases) {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        auto engine = makeEngine(fetcher, store, ui, installer);
+        int completions = 0;
+        engine.set_completion([&] { ++completions; });
+        engine.checkNow(1000);
+        CHECK_EQ(fetcher.urls.size(), std::size_t(1));
+        CHECK_EQ(fetcher.urls[0], envelopeUrl);
+        fetcher.respond(c.status, c.body, c.error);
+        CHECK(engine.isChecking());
+        CHECK_EQ(fetcher.urls.size(), std::size_t(2));
+        CHECK_EQ(fetcher.urls[1], legacyUrl);
+        fetcher.respond(200, good);
+        CHECK(!engine.isChecking());
+        CHECK_EQ(completions, 1);
+        CHECK(store.getString(mote::update_keys::kLastCheckAt) != "");
+        // 旧清单响应原样交给安装器（这里无更新，仅验证没有额外请求）。
+        CHECK_EQ(fetcher.urls.size(), std::size_t(2));
+    }
+
+    // 信封 HTTP 200 非空内容失败：验签失败、JSON 失败、payload 失败都不回退。
+    {
+        const std::vector<std::string> badBodies = {
+            "not json",
+            "{\"payload\":\"!!!=\",\"signature\":\"AAAA\",\"key_id\":\"k\"}",
+            "{\"payload\":\"e30=\",\"signature\":\"AAAA\",\"key_id\":\"k\"}",
+        };
+        for (const auto &bad : badBodies) {
+            FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+            auto engine = makeEngine(fetcher, store, ui, installer);
+            engine.checkNow(1000);
+            fetcher.respond(200, bad);
+            CHECK(!engine.isChecking());
+            CHECK_EQ(fetcher.urls.size(), std::size_t(1));
+            CHECK_EQ(ui.alerts.size(), std::size_t(1));
+        }
+    }
+
+    // 信封成功：不请求旧地址；原始信封文本传给 installer，payload 用于解析。
+    {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        mote::UpdateEngineConfig config = engineConfig();
+        config.current_version = "1.0.0";
+        std::vector<std::string> seenPayloads;
+        config.verifier = [&](const std::string &text, mote::VerifiedUpdateManifest *verified,
+                             std::string *) {
+            verified->format = mote::UpdateManifestFormat::SignedEnvelope;
+            verified->payload = makeManifest("9.9.9");
+            seenPayloads.push_back(text);
+            return true;
+        };
+        mote::UpdateEngine engine(std::move(config), fetcher, store, ui, installer, nullptr);
+        ui.nextChoice = mote::UpdateUi::Choice::Install;
+        engine.checkNow(1000);
+        const std::string envelope = "{\"payload\":\"e30=\",\"signature\":\"c2ln\"}";
+        fetcher.respond(200, envelope);
+        CHECK_EQ(fetcher.urls.size(), std::size_t(1));
+        CHECK_EQ(seenPayloads.size(), std::size_t(1));
+        CHECK_EQ(installer.installs, 1);
+        CHECK_EQ(installer.lastManifestText, envelope);
+    }
+
+    // 真实 Ed25519 验签器 + 固定信封：验签后的 payload 必须能进入版本决策。
+    // 向量没有 artifacts，因此只验证“有新版本”提示，不进入安装。
+    {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        mote::UpdateEngineConfig config = engineConfig();
+        config.current_version = "1.0.0";
+        // 编译期公钥是生产 key；这里注入同一真实验签函数和固定测试公钥。
+        config.verifier = [](const std::string &text, mote::VerifiedUpdateManifest *verified,
+                             std::string *error) {
+            return mote::verifyAndExtractUpdateManifest(text, kTestPublicKey, verified, error);
+        };
+        mote::UpdateEngine engine(std::move(config), fetcher, store, ui, installer, nullptr);
+        engine.checkNow(1000);
+        const std::string signedEnvelope = loadSignedEnvelopeVector();
+        CHECK(!signedEnvelope.empty());
+        fetcher.respond(200, signedEnvelope);
+        CHECK(!engine.isChecking());
+        CHECK_EQ(ui.prompts.size(), std::size_t(1));
+        CHECK(ui.prompts[0].title.find("1.0.9") != std::string::npos);
+        CHECK_EQ(fetcher.urls.size(), std::size_t(1));
+        CHECK_EQ(installer.installs, 1);
+        CHECK_EQ(installer.lastManifestText, signedEnvelope);
+    }
+
+    // 无 .json 后缀的本地联调 URL 也必须得到不同的 .sig 地址。
+    {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        mote::UpdateEngineConfig config = engineConfig();
+        const std::string localUrl = "http://127.0.0.1:8765/manifest?channel=stable";
+        config.manifest_url = localUrl;
+        mote::UpdateEngine engine(std::move(config), fetcher, store, ui, installer, nullptr);
+        engine.checkNow(1000);
+        CHECK_EQ(fetcher.urls[0], "http://127.0.0.1:8765/manifest.sig?channel=stable");
+        fetcher.respond(404, "");
+        CHECK_EQ(fetcher.urls[1], localUrl);
+        fetcher.respond(200, good);
+    }
+
+    // 重复/迟到回调不能在回退后制造第三个请求；显式 .sig 输入能推导旧地址。
+    {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        mote::UpdateEngineConfig config = engineConfig();
+        config.manifest_url = envelopeUrl + "?channel=stable#ignored";
+        mote::UpdateEngine engine(std::move(config), fetcher, store, ui, installer, nullptr);
+        engine.checkNow(1000);
+        fetcher.respond(404, "");
+        CHECK_EQ(fetcher.urls.size(), std::size_t(2));
+        CHECK_EQ(fetcher.urls[1], legacyUrl + "?channel=stable#ignored");
+        // 旧信封请求的迟到回调带旧 request id，即使再次到达也不能完成/干扰回退。
+        CHECK_EQ(fetcher.callbacks.size(), std::size_t(2));
+        fetcher.callbacks[0](200, good, "");
+        CHECK(engine.isChecking());
+        CHECK_EQ(fetcher.urls.size(), std::size_t(2));
+        fetcher.respond(200, good);
+        fetcher.callbacks[0](200, makeManifest("9.9.9"), "");
+        CHECK(!engine.isChecking());
+        CHECK_EQ(fetcher.urls.size(), std::size_t(2));
+    }
+}
+
 static void testRecentFiles()
 {
     using mote::RecentFiles;
@@ -1685,7 +1932,9 @@ int main()
     testJson();
     testUpdate();
     testUpdateEngine();
+    testUpdateEnvelopeFallback();
     testVerifySignature();
+    testSignedEnvelope();
     testBase64();
     testPaths();
     testTextEncoding();

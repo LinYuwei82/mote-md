@@ -257,7 +257,10 @@ std::string UpdateErrorText(fns::updater::UpdateError code)
 bool VerifyManifestForInstall(const std::string &manifestText, std::string *error)
 {
     static const fns::updater::Keyring keyring = mote::makeUpdateKeyring();
-    return mote::verifyUpdateManifestSignatureWithKeyring(manifestText, keyring, error);
+    mote::VerifiedUpdateManifest verified;
+    return mote::verifyAndExtractUpdateManifestWithKeyring(manifestText, keyring,
+                                                           &verified, error)
+        && !verified.payload.empty();
 }
 
 bool HasUnsavedDocuments()
@@ -706,8 +709,10 @@ std::string ResolveManifestUrl()
     config.install_note = "将下载并自动替换应用，完成后重新打开 Mote；未保存的文档需先保存。";
     // Fenestra 壳只登记 v2 清单密钥，不登记 Sparkle appcast 密钥。
     static const fns::updater::Keyring updateKeyring = mote::makeUpdateKeyring();
-    config.verifier = [](const std::string &text, std::string *error) {
-        return mote::verifyUpdateManifestSignatureWithKeyring(text, updateKeyring, error);
+    config.verifier = [](const std::string &text, mote::VerifiedUpdateManifest *verified,
+                         std::string *error) {
+        return mote::verifyAndExtractUpdateManifestWithKeyring(text, updateKeyring,
+                                                               verified, error);
     };
 #else
     config.install_note = "安装过程会退出并重新打开 Mote。";

@@ -134,7 +134,10 @@ bool reverify_manifest(const std::string &manifest_text, std::wstring *error)
 {
     static const fns::updater::Keyring keyring = mote::makeUpdateKeyring();
     std::string reason;
-    if (mote::verifyUpdateManifestSignatureWithKeyring(manifest_text, keyring, &reason))
+    mote::VerifiedUpdateManifest verified;
+    if (mote::verifyAndExtractUpdateManifestWithKeyring(manifest_text, keyring,
+                                                        &verified, &reason)
+        && !verified.payload.empty())
         return true;
     if (error)
         *error = L"更新清单验签失败，已放弃更新。";

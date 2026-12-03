@@ -104,6 +104,44 @@ void UpdateEngine::checkNow(std::time_t now)
     startCheck(true);
 }
 
+namespace {
+
+std::string replaceSuffix(std::string url, std::string_view from, std::string_view to)
+{
+    const auto query = url.find_first_of("?#");
+    const std::size_t end = query == std::string::npos ? url.size() : query;
+    if (end < from.size() || url.compare(end - from.size(), from.size(), from) != 0)
+        return url;
+    url.replace(end - from.size(), from.size(), to);
+    return url;
+}
+
+bool hasPathSuffix(const std::string &url, std::string_view suffix)
+{
+    const auto query = url.find_first_of("?#");
+    const std::size_t end = query == std::string::npos ? url.size() : query;
+    return end >= suffix.size() && url.compare(end - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+std::string envelopeUrlFor(const std::string &manifestUrl)
+{
+    if (hasPathSuffix(manifestUrl, ".sig"))
+        return manifestUrl;
+    if (hasPathSuffix(manifestUrl, ".json"))
+        return replaceSuffix(manifestUrl, ".json", ".sig");
+    // 本地联调 URL 可能没有 .json 后缀；仍须让信封与旧清单是两个不同请求。
+    const auto query = manifestUrl.find_first_of("?#");
+    const std::size_t end = query == std::string::npos ? manifestUrl.size() : query;
+    return manifestUrl.substr(0, end) + ".sig" + manifestUrl.substr(end);
+}
+
+std::string legacyManifestUrlFor(const std::string &manifestUrl)
+{
+    return replaceSuffix(manifestUrl, ".sig", ".json");
+}
+
+} // namespace
+
 void UpdateEngine::startCheck(bool interactive)
 {
     if (checking_) {
@@ -119,13 +157,28 @@ void UpdateEngine::startCheck(bool interactive)
             ui_.showAlert(kCheckFailedTitle, "应用未配置更新地址。");
         return;
     }
+    if (config_.envelope_url.empty())
+        config_.envelope_url = envelopeUrlFor(config_.manifest_url);
+    if (hasPathSuffix(config_.manifest_url, ".sig"))
+        config_.manifest_url = legacyManifestUrlFor(config_.manifest_url);
+
     checking_ = true;
     interactive_ = interactive;
-    log("GET %s", config_.manifest_url.c_str());
-    fetcher_.asyncGet(config_.manifest_url,
-                      [this](int status, std::string body, std::string error) {
-                          onManifest(status, body, error);
-                      });
+    fallback_requested_ = false;
+    requestManifest(config_.envelope_url, true);
+}
+
+void UpdateEngine::requestManifest(const std::string &url, bool is_envelope)
+{
+    envelope_in_flight_ = is_envelope;
+    awaiting_response_ = true;
+    const std::uint64_t requestId = ++next_request_id_;
+    current_request_id_ = requestId;
+    log("GET %s", url.c_str());
+    fetcher_.asyncGet(url, [this, is_envelope, requestId](int status, std::string body,
+                                                          std::string error) {
+        onManifest(status, body, error, is_envelope, requestId);
+    });
 }
 
 void UpdateEngine::handleFailure(bool interactive, const std::string &reason)
@@ -137,25 +190,44 @@ void UpdateEngine::handleFailure(bool interactive, const std::string &reason)
 
 void UpdateEngine::onManifest(int status, const std::string &body, const std::string &error)
 {
-    if (!checking_) {
+    onManifest(status, body, error, envelope_in_flight_, current_request_id_);
+}
+
+void UpdateEngine::onManifest(int status, const std::string &body, const std::string &error,
+                              bool from_envelope, std::uint64_t request_id)
+{
+    if (!checking_ || !awaiting_response_ || request_id != current_request_id_) {
         log("ignore out-of-band manifest result");
         return;
     }
+    awaiting_response_ = false;
+
+    const bool transportFailure = !error.empty() || status != 200 || body.empty();
+    if (from_envelope && transportFailure && !fallback_requested_) {
+        fallback_requested_ = true;
+        log("envelope unavailable (status=%d, error=%s); fallback to legacy v2 manifest",
+            status, error.c_str());
+        requestManifest(config_.manifest_url, false);
+        return;
+    }
+
     checking_ = false;
     const bool interactive = interactive_;
-
     const std::time_t now = std::time(nullptr);
-    // 检查时间戳在拿到响应后写入（无论成败）：失败也节流，避免断网时每次定时器都打服务器
+    // 只有最终结果才写检查时间；信封 404 后仍会请求旧清单。
+    // 失败也节流，避免断网时每次定时器都打服务器。
     store_.setString(update_keys::kLastCheckAt,
                      std::to_string(static_cast<long long>(now)));
     status_.checked_at = iso_utc(now);
     status_.error.clear();
     status_.available_version.clear();
 
-    if (!error.empty() || status != 200 || body.empty()) {
+    if (transportFailure) {
         const std::string reason =
             !error.empty() ? error
-                           : "服务器返回 HTTP " + std::to_string(status);
+                           : body.empty() && status == 200
+                               ? "更新服务器返回了空清单"
+                               : "服务器返回 HTTP " + std::to_string(status);
         status_.outcome = UpdateCheckOutcome::Failed;
         status_.error = reason;
         handleFailure(interactive, reason);
@@ -163,12 +235,14 @@ void UpdateEngine::onManifest(int status, const std::string &body, const std::st
         return;
     }
 
-    // 统一顺序：验签 → 解析 → 判定。历史上 win 先判定后验签，属双胞胎偏差。
+    // 统一顺序：验签 → 解析已信任 payload → 判定。原始 body 仅留给安装前复验。
     std::string verifyError;
+    VerifiedUpdateManifest verifiedManifest;
     const bool verified = config_.verifier
-        ? config_.verifier(body, &verifyError)
-        : verifyUpdateManifestSignature(body, kUpdateManifestPublicKey, &verifyError);
-    if (!verified) {
+        ? config_.verifier(body, &verifiedManifest, &verifyError)
+        : verifyAndExtractUpdateManifest(body, kUpdateManifestPublicKey,
+                                         &verifiedManifest, &verifyError);
+    if (!verified || verifiedManifest.payload.empty()) {
         log("manifest signature invalid: %s", verifyError.c_str());
         const std::string reason = "更新清单验签失败，已放弃本次更新检查。";
         status_.outcome = UpdateCheckOutcome::Failed;
@@ -180,7 +254,8 @@ void UpdateEngine::onManifest(int status, const std::string &body, const std::st
 
     UpdateManifest manifest;
     std::string parseError;
-    if (!parseUpdateManifest(body, config_.platform, manifest, &parseError)) {
+    if (!parseUpdateManifest(verifiedManifest.payload, config_.platform, manifest,
+                             &parseError)) {
         log("manifest invalid: %s", parseError.c_str());
         const std::string reason = "更新清单格式错误：" + parseError;
         status_.outcome = UpdateCheckOutcome::Failed;

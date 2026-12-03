@@ -1027,9 +1027,8 @@ void Shell::performCommand(mote::CommandId command)
         applyTheme();
         break;
     case mote::CommandId::FollowSystem:
-        follow_system_ = !follow_system_;
-        if (follow_system_)
-            dark_mode_ = systemIsDark();
+        follow_system_ = true;
+        dark_mode_ = systemIsDark();
         applyTheme();
         break;
     case mote::CommandId::ZoomIn:

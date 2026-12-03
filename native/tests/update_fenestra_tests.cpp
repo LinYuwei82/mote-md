@@ -1,9 +1,12 @@
 // Fenestra 更新桥接单测：keyring 选钥、清单验签、用途隔离。
 // 复用 core_tests 里由 tools/release/manifest_v2.py 生成的交叉验证向量。
 
+#include "core/json.h"
 #include "mote/update_fenestra.h"
 #include "mote/verify_signature.h"
 
+#include <fstream>
+#include <iterator>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -173,10 +176,79 @@ static void testProductionKeyring()
     CHECK_EQ(mote::makeUpdateKeyring().size(), std::size_t(1));
 }
 
+static void testEnvelopeKeyring()
+{
+    std::ifstream in(MOTE_ENVELOPE_VECTORS, std::ios::binary);
+    CHECK(in.good());
+    const std::string vectorText((std::istreambuf_iterator<char>(in)),
+                                  std::istreambuf_iterator<char>());
+    mote::JsonValue vectors;
+    CHECK(mote::parseJson(vectorText, vectors));
+    const mote::JsonValue *envelope = vectors.find("envelope");
+    const mote::JsonValue *payload = vectors.find("payload");
+    CHECK(envelope && payload);
+    if (!envelope || !payload)
+        return;
+    const mote::JsonValue *payloadB64 = envelope->find("payload");
+    const mote::JsonValue *signatureB64 = envelope->find("signature");
+    const mote::JsonValue *keyId = envelope->find("key_id");
+    CHECK(payloadB64 && signatureB64 && keyId);
+    if (!payloadB64 || !signatureB64 || !keyId)
+        return;
+
+    fns::updater::Keyring keyring;
+    keyring.add({"2026-11", fns::updater::KeyPurpose::Manifest,
+                 ToHex(kTestPublicKey, 32)});
+    std::string text = "{\"payload\":" + mote::quoteJson(payloadB64->asString())
+        + ",\"signature\":" + mote::quoteJson(signatureB64->asString())
+        + ",\"key_id\":" + mote::quoteJson(keyId->asString()) + "}";
+    std::string error;
+    mote::VerifiedUpdateManifest verified;
+    CHECK(mote::verifyAndExtractUpdateManifestWithKeyring(text, keyring, &verified, &error));
+    CHECK_EQ(error, std::string());
+    CHECK(verified.format == mote::UpdateManifestFormat::SignedEnvelope);
+    CHECK_EQ(verified.payload, payload->asString());
+
+    // 外层 key_id 被改：keyring 找不到密钥，不能退回“唯一密钥”或旧正文 key_id。
+    std::string wrongKeyId = text;
+    const std::string oldId = "\"key_id\":\"2026-11\"";
+    const std::string newId = "\"key_id\":\"missing-key\"";
+    const std::size_t pos = wrongKeyId.find(oldId);
+    CHECK(pos != std::string::npos);
+    if (pos != std::string::npos)
+        wrongKeyId.replace(pos, oldId.size(), newId);
+    CHECK(!mote::verifyAndExtractUpdateManifestWithKeyring(wrongKeyId, keyring,
+                                                           &verified, &error));
+    CHECK_EQ(error, std::string("更新清单的签名密钥不在客户端信任列表中"));
+
+    // 信封缺 key_id：协议层直接拒绝，不进入 keyring 选钥。
+    std::string noKeyId = "{\"payload\":" + mote::quoteJson(payloadB64->asString())
+        + ",\"signature\":" + mote::quoteJson(signatureB64->asString()) + "}";
+    CHECK(!mote::verifyAndExtractUpdateManifestWithKeyring(noKeyId, keyring,
+                                                           &verified, &error));
+    CHECK(error.find("key_id") != std::string::npos);
+
+    // 旧 v2 缺 key_id 且 Manifest 用途有多把密钥：保留歧义保护，不得任选一把。
+    fns::updater::Keyring ambiguous;
+    ambiguous.add({"2026-11", fns::updater::KeyPurpose::Manifest,
+                   ToHex(kTestPublicKey, 32)});
+    ambiguous.add({"other", fns::updater::KeyPurpose::Manifest,
+                   ToHex(kSecondPublicKey, 32)});
+    std::string oldNoKeyId = kSignedManifest;
+    const std::size_t keyPos = oldNoKeyId.find("\"key_id\": \"2026-11\",");
+    CHECK(keyPos != std::string::npos);
+    if (keyPos != std::string::npos)
+        oldNoKeyId.erase(keyPos, std::strlen("\"key_id\": \"2026-11\","));
+    CHECK(!mote::verifyAndExtractUpdateManifestWithKeyring(oldNoKeyId, ambiguous,
+                                                           &verified, &error));
+    CHECK_EQ(error, std::string("更新清单未提供 key_id，无法唯一确定签名密钥"));
+}
+
 int main()
 {
     testKeyringVerify();
     testProductionKeyring();
+    testEnvelopeKeyring();
 
     if (gFailures == 0) {
         std::printf("update_fenestra 单测通过：%d 项断言\n", gChecks);
