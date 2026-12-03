@@ -62,6 +62,7 @@ jobs:
         run: |
           python tools/release/guard.py selftest
           python tools/release/manifest_v2.py selftest
+          python tools/release/test_manifest_envelope.py
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
@@ -201,5 +202,6 @@ jobs:
             dist/Mote-Windows.zip
             dist/Mote-Setup-*.exe
             dist/manifest.json
+            dist/manifest.sig
           if-no-files-found: warn
           retention-days: 14

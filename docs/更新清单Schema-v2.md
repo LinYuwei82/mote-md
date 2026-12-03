@@ -104,7 +104,7 @@
 
 ### 3.3 artifacts
 
-key 枚举：`dmg`（macOS 安装包）/ `setup`（Windows 安装版）/ `portable`（Windows 绿色包）。
+key 枚举：`dmg`（macOS 安装包）/ `zip`（macOS app 包，Fenestra 自动交换用）/ `setup`（Windows 安装版）/ `portable`（Windows 绿色包）。
 每个产物结构统一：
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -113,7 +113,7 @@ key 枚举：`dmg`（macOS 安装包）/ `setup`（Windows 安装版）/ `portab
 | `size` | int | 是 | 字节数 |
 | `sha256` | string | 是 | 小写十六进制 |
 
-必填规则：`macos.artifacts` 至少含 `dmg`；`windows.artifacts` 至少含 `setup` 或 `portable`。
+必填规则：`macos.artifacts` 至少含 `dmg` 或 `zip`（Fenestra 发布同时写两者：`zip` 供自动交换，`dmg` 供手动下载/旧壳回滚）；`windows.artifacts` 至少含 `setup` 或 `portable`。
 客户端遇到未知的 artifacts key / 未知字段一律忽略，保证未来可扩展。
 
 ### 3.4 构建号一致性（两端必读）
@@ -122,7 +122,7 @@ key 枚举：`dmg`（macOS 安装包）/ `setup`（Windows 安装版）/ `portab
 
 | 产品 | 整数宏（CMake configure 直接注入，写进 CMakeCache） | 字符串宏（壳源码拼接 BUILD_STR 用） | 壳源码 BUILD_STR 位置 |
 |---|---|---|---|
-| Mote | `-DMOTE_BUILD=<build>` | `-DMOTE_BUILD_STR="<build>"`（`native/CMakeLists.txt` 一处注入） | `shell/win/updater_win.cpp`：`constexpr kBuildStamp[] = "MOTE_BUILD=" MOTE_BUILD_STR` |
+| Mote | `-DMOTE_BUILD=<build>` | `-DMOTE_BUILD_STR="<build>"`（`native/CMakeLists.txt` 由 `MOTE_BUILD` 派生，命令行只传 `MOTE_BUILD`） | `shell/win/updater_win.cpp`：`extern "C" const char kMoteBuildStamp[] = "MOTE_BUILD=" MOTE_BUILD_STR` |
 | 小兔 | `-DXIAOTU_BUILD=<build>` | `-DXIAOTU_BUILD_STR="<build>"`（顶层只校验，实际注入分散在 `shell/win/CMakeLists.txt` 给 updater、`core/CMakeLists.txt` 给 core） | `shell/win/updater_win.cpp`：`constexpr kBuildStamp[] = "XIAOTU_BUILD=" XIAOTU_BUILD_STR` |
 | DevCard | `-DDEVCARD_BUILD=<build>`（函数注入） | `-DDEVCARD_BUILD_STR="<build>"`（`cmake/devcard_version.cmake` 的 `devcard_add_build_stamp(target)` 函数同时注入双宏） | `shell/win/main.cpp`：`constexpr kBuildStamp[] = "DEVCARD_BUILD=" DEVCARD_BUILD_STR` |
 
@@ -183,6 +183,16 @@ DevCard Windows 发版前验证工具：`dev_card_cpp/tools/release/verify_build
 2. 按键名排序（递归）、紧凑输出（无空白分隔符）、UTF-8 编码，得到 canonical bytes；
 3. Ed25519 私钥对 canonical bytes 签名，base64 标准编码写入 `signature`；
 4. 验签方按同样规则重算 canonical bytes 后 `verify`。
+
+> **2026-12-03 Mote 双格式现状（已批准迁移）**：`manifest.json` 继续保留上述“内嵌 `signature` + canonical JSON”旧格式，供存量客户端和下载页使用；新版 Mote 同时支持并优先请求同目录 `manifest.sig` 独立信封。小兔、DevCard 不随本次迁移，仍只使用 `manifest.json`。
+>
+> Mote 信封为 `{"payload":"<base64>","signature":"<base64>","key_id":"..."}`。其中 payload 是**去掉旧顶层 `signature` 后的 v2 对象的 canonical bytes**（即上述排序、紧凑 UTF-8 编码结果），不是整份旧 `manifest.json`，也不含嵌套的旧 `signature`。因此同一正文的两种格式可复用同一 Ed25519 签名；客户端对解码后的 payload 原始字节验签，不再为信封重排 JSON，验签通过后才解析业务字段。发布转换与交叉核对使用 `tools/release/manifest_envelope.py`。
+>
+> **key id 口径**：keyring 路径始终按信封外层 `key_id` 选钥，未知或歧义 key id 拒绝；Mote 单公钥路径对**新信封**强制匹配内置 `kUpdateManifestKeyId=2026-11`。旧 v2 仍保持原有兼容语义：有 `key_id` 时供 keyring 选钥，单公钥路径不新增必填/匹配限制。Python 发布工具可用 `--expected-key-id` 做同样的显式核对。
+>
+> **请求与回退顺序**：新版从编译期 `manifest.json` 地址推导同目录 `manifest.sig`（保留 query），先请求信封；仅网络错误、超时、非 2xx 或 HTTP 200 空 body 才回退一次 `manifest.json`。HTTP 200 且 body 非空时，JSON/Base64/key id/签名/payload 任一失败都直接终止，不回退，以免掩盖信封篡改或发布错误。安装前复验使用本次收到的原始信封或旧 JSON，并重新提取已验签 payload；Sparkle 自身 appcast/EdDSA 验证不变。
+>
+> 双写 OSS 不是跨对象原子事务；发布后必须按《回滚 Runbook》同时恢复两个对象。当前不设定停发 `manifest.json` 或退役旧格式的日期。这里的“签名信封”与 Fenestra IPC Error 帧的 `{code, detail?}` 错误信封无关。
 
 - 三家各自一把 Ed25519 私钥，私钥路径不变（见[发布工作流](./发布工作流.md) 2.1 节）。
 - `key_id` 随公钥一同编译进客户端；轮换密钥 = 新 `key_id` + 新公钥随下一个客户端版本发布。
@@ -254,15 +264,18 @@ DevCard Windows 发版前验证工具：`dev_card_cpp/tools/release/verify_build
    - 正式发布的 `build` 取本项目根 `BUILD.txt`（tag 形如 `mote-v1.0.40+37`）；清单 `build` 必须与安装包内编译值逐位相同，否则同版本会反复提示，见 3.4。
    - 同版本重发靠递增 `build` 让客户端感知；需要改变产品版本时仍要递增 `version`。
 3. 产物选择：Windows 安装版读 `artifacts.setup`，绿色包读 `artifacts.portable`；
-   macOS 读 `artifacts.dmg`。
+   Fenestra macOS 读 `artifacts.zip`（顶层仅 `MoteFenestra.app`），旧 Sparkle macOS 读 `artifacts.dmg`。
 4. 校验顺序：
    - 两端都在拿到清单后**先验 `signature`**，失败直接放弃（不比较版本、不下载）。
    - Windows：下载完成后校验 `artifacts.*.sha256` 与 size，两者都过才安装。
-   - macOS：manifest 的 `sha256` 只用于自研预下载；最终安装由 Sparkle 按
+   - Fenestra macOS：下载 app zip 后校验 `artifacts.zip.sha256` 与 size，通过后交换 `.app` 并重启。
+   - 旧 Sparkle macOS：manifest 的 `sha256` 只用于自研预下载；最终安装由 Sparkle 按
      `appcast.xml` **重新下载**并验证其中的 EdDSA 签名，不以 manifest 的 sha256
      作为安装前校验。
 5. `rollout_percent` / `mandatory` 的消费口径见 6.1（灰度分桶）与 6.2（强制更新），
    schema 层面三家一致。
+
+> Fenestra macOS 在 `modules/update` 的判定之上，由 `modules/update-fenestra` 完成 keyring 选钥、下载、zip SHA256/大小校验与 `.app` 交换；清单字段与解析规则不变。旧 Shell 的 Sparkle 安装路径仍读 `artifacts.dmg`。
 
 ### 6.1 灰度分桶算法（唯一口径）
 
@@ -354,6 +367,17 @@ python3 tools/release/manifest_v2.py resign --manifest dist/manifest.json \
 `http(s)`；版本、产物 URL / size / sha256、`build` 等字段一律保持原样；
 写完自动用私钥推导的公钥自验签。`--platform` 可选
 `all` / `macos` / `windows`，默认 `all`。
+
+> **Mote 重签后必须同步信封**：`resign` 只重写 `manifest.json`，不会自动更新 `manifest.sig`。每次灰度、说明页、强更或换钥重签后，必须立即执行下面的生成与交叉验证，并把两个对象一起上传；完整命令见《回滚 Runbook》场景一。小兔 / DevCard 不生成 `.sig`，仍只上传各自 `manifest.json`。
+
+```bash
+python3 tools/release/manifest_envelope.py generate \
+  --manifest dist/manifest.json --out dist/manifest.sig \
+  --key ~/.config/mote-updates/ed25519_seed.b64
+python3 tools/release/manifest_envelope.py verify \
+  --envelope dist/manifest.sig --manifest dist/manifest.json \
+  --key ~/.config/mote-updates/ed25519_seed.b64
+```
 
 ## 九、改动清单
 

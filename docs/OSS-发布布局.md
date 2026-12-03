@@ -40,7 +40,7 @@
 > Schema v2 **已上线**（2026-11-18，见[更新清单Schema-v2](./更新清单Schema-v2.md)）：
 > 每个产品一个 `manifest.json` 覆盖双平台，Ed25519 签名。
 > v1 清单（`latest.json` / `windows.json`）已于 2026-11-18 全部删除（升级实测全绿后退役）。
-> `appcast.xml`（Sparkle）不在 v2 范围，路径与格式不变。
+> `appcast.xml`（Sparkle）不在 v2 范围：DevCard/小兔及旧 Mote 壳回滚仍使用；当前 Mote Fenestra 发布不生成或上传它。
 
 三个产品的路径规则完全一致，只有产品目录不同：
 
@@ -48,7 +48,7 @@
 |---|---|---|---|
 | DevCard | `devcard/updates/stable/manifest.json` | `devcard/updates/stable/appcast.xml` | `latest.json`、`windows.json` |
 | 小兔进销存 | `xiaotu/updates/stable/manifest.json` | `xiaotu/updates/stable/appcast.xml` | `latest.json`、`windows.json` |
-| Mote | `mote/updates/stable/manifest.json` | `mote/updates/stable/appcast.xml` | `latest.json`、`windows.json` |
+| Mote | `mote/updates/stable/manifest.json` | 仅旧壳回滚：`mote/updates/stable/appcast.xml` | `latest.json`、`windows.json` |
 
 完整公网地址：
 
@@ -68,7 +68,7 @@ https://dl.xiaotu.online/<product>/updates/stable/appcast.xml      # Sparkle
 | `mote/updates/stable/manifest.json` | 1,391 B | `application/json` | `no-cache, max-age=60` |
 | `mote/updates/stable/appcast.xml` | 776 B | `application/rss+xml` | `no-cache, max-age=60` |
 
-> v1 清单（`latest.json` / `windows.json`）已删除，v2 清单与 appcast 是 updates/ 目录下仅有的内容。
+> v1 清单（`latest.json` / `windows.json`）已删除；当前 Mote Fenestra 的 updates/ 只需要 v2 清单，旧 appcast 可保留供回滚客户端读取，但不属于新发布门禁。
 
 > 清单统一 60 秒缓存，发布后最多 1 分钟生效。`appcast.xml` 的 Content-Type 小兔与 Mote 是 `application/rss+xml`、DevCard 是 `application/xml; charset=utf-8`（两个 json 也是 DevCard 带 charset），均能被 Sparkle 正常解析。
 > 三个产品的清单与 appcast 现在都是 `no-cache, max-age=60`（DevCard 自 1.2.8 起对齐）。
@@ -138,13 +138,12 @@ https://dl.xiaotu.online/<product>/updates/stable/appcast.xml      # Sparkle
 
 > `build` 自 1.0.27 起统一为构建号（1.0.35 = 32、1.0.36 = 33、1.0.40 = 37），2026-12-01 起正式发布只读仓库根 `BUILD.txt`；同一 semver 双平台必须同值，tag 形如 `mote-v1.0.40+37`。
 > macOS 客户端把编译期 `MOTE_BUILD`（与 Info.plist `CFBundleVersion` 同源）传给更新判定：同版本重发按 build 区分，口径与小兔 / DevCard 一致。
-> Mote 的发布构建由脚本 / CI 显式传 `MOTE_RELEASE_BUILD=ON`（旧名 `MOTE_STRICT_BUILD` 仍兼容）：
-> `resources/Sparkle.framework` 缺失时 FATAL_ERROR 硬拦截；Sparkle 2.x tarball 已知
-> 缺陷（缺 `Versions/Current` 符号链接）由 configure 自动补建，新机器 setup 无需手动。
-> 发布脚本（`package_macos.sh` / `publish_macos.sh`）各加一层硬门禁：
-> `.app/Contents/Frameworks/Sparkle.framework` 必须存在 + `.app ≥ 1024 KB`，
-> 缺任何一个 exit 1 不进入公证队列。1.0.4 的残缺 DMG（750 KB，缺 Sparkle）已于
-> 2026-11-19 从 OSS 删除（连同 1.0.3 全套，共 8 个对象 10 MB）。
+> 上表是 1.0.40 历史版本的实测记录，不是 Fenestra 新包体积。当前 Fenestra 发布由
+> `package_fenestra_macos.sh` 生成同源 DMG 与 `mote-<ver>-macos-arm64.zip`，两者分别
+> 计算大小/SHA256；zip 顶层仅 `MoteFenestra.app`，供原生交换，DMG 仅供手动下载/迁移。
+> Fenestra 门禁拒绝 Sparkle.framework、`SUFeedURL`、`SUPublicEDKey` 和 appcast 步骤。
+> 旧壳 `package_macos.sh` / `MAC_UPDATE_MODE=sparkle` 仍保留 Sparkle.framework 必需、
+> appcast EdDSA 等历史回滚规则；1.0.4 残缺 DMG（750 KB，缺 Sparkle）事故记录保持不变。
 > 2026-11-28 曾把 `mote/` 清到只剩 1.0.33（删除 1.0.5–1.0.32 共 82 个对象、约 208 MB）；
 > 1.0.32 全套归档在 GitHub Release `v1.0.32+29`，可回源。
 > 2026-11-29 至 2026-12-02 连续发布 1.0.34–1.0.40 后未再清理，当前桶内保留 1.0.33–1.0.40。
@@ -227,7 +226,7 @@ https://xiaotu.online/                      # ECS 正式站（已启用 HTTPS）
 | `xiaotu-inventory/tools/release/publish_windows.ps1`（Windows 原生，自 2026-11-19 起推荐） | 同 `.sh`，Windows 构建机可直接执行，无需拷贝回 Mac。支持 `-Build`（自动从 CMakeCache 读）、`-SkipUpload`、`-NotesOnly` |
 | `dev_card_cpp/tools/release/publish_macos.sh` | `devcard/devcard-<ver>-macos-arm64.dmg`（+ `.edSignature`）、`devcard/updates/stable/appcast.xml`、`devcard/updates/stable/manifest.json`、`devcard/release-notes-<ver>.html`（存在时） |
 | `dev_card_cpp/tools/release/publish_windows.ps1` | `devcard/devcard-<ver>-win64-setup.exe`、`devcard/devcard-<ver>-win64-portable.zip`、`devcard/updates/stable/manifest.json`、`devcard/release-notes-<ver>.html`（存在时） |
-| `mote/tools/release/publish_macos.sh` | `mote/mote-<ver>-macos-arm64.dmg`、`mote/updates/stable/appcast.xml`、`mote/updates/stable/manifest.json`、`mote/release-notes-<ver>.html`（存在时） |
+| `mote/tools/release/publish_macos.sh`（默认 fenestra） | `mote/mote-<ver>-macos-arm64.dmg`、`mote/mote-<ver>-macos-arm64.zip`、`mote/updates/stable/manifest.json`、`mote/release-notes-<ver>.html`（存在时）；仅 `MAC_UPDATE_MODE=sparkle` 旧壳回滚额外上传 appcast |
 | `mote/tools/release/publish_windows.sh`（或 `.ps1`） | `mote/mote-<ver>-win64-portable.zip`、`mote/mote-<ver>-win64-setup.exe`（存在时）、`mote/updates/stable/manifest.json`、`mote/release-notes-<ver>.html`（存在时） |
 | `mote/tools/release/publish_site_oss.sh` | 独立仓库 `site` 的 21 个文件 → `xiaotu-site-sz` 桶 |
 | `mote/tools/release/deploy_site.sh` | 独立仓库 `site` 的 21 个文件 → ECS `/var/www/xiaotu` |
@@ -308,7 +307,7 @@ guard.py 在 v2 preflight 里新增了**二进制内 build 号二次校验**：
 | 组件 | 改动 |
 |---|---|
 | CMake 注入 | Mote：`native/CMakeLists.txt` 一处注入 `-DMOTE_BUILD=<int>` + `-DMOTE_BUILD_STR="<int>"` + `-DMOTE_BUILD_HASH=<短 commit>`；小兔：顶层只校验 `XIAOTU_BUILD` 必填，实际注入分散在 `shell/win/CMakeLists.txt` 给 updater、`core/CMakeLists.txt` 给 core；DevCard：`cmake/devcard_version.cmake` 的 `devcard_add_build_stamp(target)` 函数注入 `-DDEVCARD_BUILD=<int>` + `-DDEVCARD_BUILD_STR="<int>"`（双宏，整数宏给 core 用、字符串宏给 shell 拼接用） |
-| 壳源码 | 三产品统一模式：`constexpr const char kBuildStamp[] = "<PREFIX>=" <PREFIX>_STR;` 进 .rdata 段。Mote `shell/win/updater_win.cpp`、小兔 `shell/win/updater_win.cpp`、DevCard `shell/win/main.cpp` 均已落地 |
+| 壳源码 | 三产品统一模式：`extern "C" const char` 构建号字符串进 .rdata 段。Mote `shell/win/updater_win.cpp`（`kMoteBuildStamp[]`）、小兔 `shell/win/updater_win.cpp`、DevCard `shell/win/main.cpp` 均已落地 |
 | guard.py | `_BUILD_STAMP_PREFIX = {"mote": b"MOTE_BUILD=", "xiaotu": b"XIAOTU_BUILD=", "devcard": b"DEVCARD_BUILD="}`；`_read_exe_bytes` 解包 zip（绿色包）或用 innounp 解包 setup.exe（ISCC 安装包），搜对应前缀 |
 
 zip 和 setup.exe 里的壳是**同一份编译产物**：两者同时存在时 guard.py 只扫 zip，setup.exe 那条跳过（`✓ setup.exe 同源于已校验的绿色包`）。只有 setup.exe 单独出现时才走 innounp 解包。
@@ -367,7 +366,7 @@ PowerShell 5 在 Windows 上只读 UTF-8 + BOM（`\xef\xbb\xbf`）的 `.ps1`；�
 
 1. **安装包是 `immutable`**：正常发版必须升版本号；只有修复清单错误而同版本重发时才覆盖同名对象（CNAME 直连、无 CDN，源站立即换字节），重发后核对 SHA256 已变化。`Cache-Control` 只影响客户端侧缓存。
 2. **清单生效**：源站上传即生效；客户端可能因 `max-age=60` 缓存最多 1 分钟，验证时等 1 分钟或加时间戳。下载页版本号由 `site.js` 自动读取，无需改 HTML。
-3. **发布脚本会校验产物**：Mote 校验 dmg 内 `SUFeedURL` 与 appcast 地址一致；guard（v2）校验绿色包内壳 exe 含当前 `manifest.json` 地址、清单 Ed25519 签名与产物 SHA256；不一致直接拒绝上传。
+3. **发布脚本会校验产物**：Mote Fenestra 校验主程序 manifest URL、拒绝 Sparkle 键/framework，并核对 DMG/zip 的清单 SHA256 与 zip 顶层 `.app` 结构；旧壳 sparkle 模式仍校验 `SUFeedURL` 与 appcast。guard（v2）还校验 Windows 壳内 manifest 地址、清单 Ed25519 签名与产物 SHA256；不一致直接拒绝上传。
 4. **三个产品已全部迁移到 v2**：当前线上版本 / 构建号以各自 `updates/stable/manifest.json` 为准；2026-12-01 起正式发布的 `build` 只读本项目根 `BUILD.txt`，tag 形如 `mote-v1.0.40+37`，旧日期编号只保留在历史发布记录中。Mote 历史包已于 2026-11-28 清理到只剩 1.0.33（删除 82 个对象、约 208 MB；1.0.32 归档在 GitHub Release `v1.0.32+29`）；2026-11-29 至 2026-12-02 连续发布 1.0.34–1.0.40 后均未再清理，Mote 当前保留 1.0.33–1.0.40；同日 xiaotu/devcard 也清到只留当前版本（再删 30 个对象、约 55 MB）。
 5. **历史安装包状态**：三产品此前统一为只留当前版本；Mote 因 1.0.34–1.0.40 连续发布，当前保留 1.0.33–1.0.40，xiaotu 1.0.28、devcard 1.4.5 仍只留当前版本；旧版本可从各自 GitHub Release 归档取回；`manual.pdf`、`release-notes-*.html`、`manifest.json`、`appcast.xml` 长期保留。
 6. `dl.xiaotu.online/logs/` 下是 OSS 每小时访问日志，属系统产出，不在发布范围内。

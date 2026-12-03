@@ -106,11 +106,11 @@ class TestPublishMacos(unittest.TestCase):
             "SIGN_KEY": str(Path(tempfile.mkdtemp()) / "missing.b64"),
         }, expect_code=1, expect_stderr_contains="更新签名私钥不存在")
 
-    def test_sign_update_must_be_found(self):
-        """清单与 appcast 是两把独立 key（SIGN_KEY / SPARKLE_KEY，均已在 setUp 备好）；
-        本条验证缺少 Sparkle 的 sign_update 工具时发布直接失败。"""
+    def test_sign_update_must_be_found_in_legacy_mode(self):
+        """只有显式 legacy Sparkle 回滚模式需要 sign_update。"""
         home = Path(tempfile.mkdtemp())
         self.r.run(self.script, env_override={
+            "MAC_UPDATE_MODE": "sparkle",
             "DMG_PATH": self._fake_dmg(),
             "HOME": str(home),
             "SIGN_KEY": str(self.r.cfg / "ed25519_seed.b64"),
@@ -225,6 +225,42 @@ class TestPublishWindows(unittest.TestCase):
             "BUILD": "202611190001",
             "MANDATORY": "1",
         }, expect_code=2, expect_stderr_contains="MANDATORY_REASON")
+
+
+# --------------------------------------------------------------------------- 双清单静态契约
+
+class TestEnvelopeReleaseWiring(unittest.TestCase):
+    """三条发布入口都必须生成、上传并校验 manifest.sig；不依赖真实 OSS。"""
+
+    def test_release_entrypoints_generate_upload_and_verify_envelope(self):
+        for name in ("publish_macos.sh", "publish_windows.sh", "publish_windows.ps1"):
+            with self.subTest(script=name):
+                text = (RELEASE / name).read_text(encoding="utf-8")
+                self.assertIn("manifest_envelope.py", text)
+                self.assertIn("manifest.sig", text)
+                self.assertTrue(
+                    "ENVELOPE_KEY" in text or "EnvelopeKey" in text,
+                    "缺少信封 OSS key 变量",
+                )
+                self.assertTrue(
+                    "ENVELOPE_URL" in text or "EnvelopeUrl" in text,
+                    "缺少信封线上地址变量",
+                )
+                self.assertIn("verify", text)
+                self.assertIn("--manifest", text)
+                # 线上信封缺失/验签失败必须阻断发布，不能只打印警告后成功退出。
+                if name.endswith(".ps1"):
+                    self.assertIn('Fail "线上 manifest.sig', text)
+                    self.assertNotIn("✗ 线上 manifest.sig 异常", text)
+                else:
+                    self.assertIn("exit 1", text)
+                    self.assertIn("发布判失败", text)
+
+    def test_ci_preserves_envelope_artifact_and_runs_tests(self):
+        workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text()
+        self.assertIn("dist/manifest.sig", workflow)
+        ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+        self.assertIn("test_manifest_envelope.py", ci)
 
 
 # --------------------------------------------------------------------------- main

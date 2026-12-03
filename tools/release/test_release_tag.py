@@ -82,7 +82,9 @@ class CreateTest(unittest.TestCase):
         result = self.create()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("mote-v1.0.1+8", self.git("tag", "-l", "mote-v1.0.1+8"))
-        self.assertIn(str(self.repo / "BUILD.txt"), result.stdout)
+        # 脚本输出的是 resolve() 后的长路径；Windows 临时目录可能是 8.3 短名
+        # （RUNNER~1），断言前必须同口径解析。
+        self.assertIn(str((self.repo / "BUILD.txt").resolve()), result.stdout)
 
     def test_build_not_incremented_rejected(self) -> None:
         (self.repo / "BUILD.txt").write_text("7\n", encoding="utf-8")

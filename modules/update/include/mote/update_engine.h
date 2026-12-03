@@ -16,9 +16,12 @@
 
 #include <functional>
 #include <string>
+#include <cstdint>
 #include <ctime>
+#include <utility>
 
 #include "mote/update.h"
+#include "mote/verify_signature.h"
 
 namespace mote {
 
@@ -81,15 +84,32 @@ public:
 
 struct UpdateEngineConfig {
     UpdatePlatform platform = UpdatePlatform::Macos;
-    std::string manifest_url;      // 清单地址（壳推导：SUFeedURL / 编译期常量 / 环境变量覆盖）
+    // 旧 v2 清单地址；envelope_url 留空时由它推导同目录 manifest.sig。
+    // 若 manifest_url 本身以 .sig 结尾，会反向把 .json 作为旧清单地址。
+    std::string manifest_url;
+    std::string envelope_url;
     std::string current_version;   // 本机版本，如 1.0.25
     std::string current_os;        // 本机系统版本，如 15.0 / 10.0
     std::string os_label;          // 提示文案用系统名："macOS" / "Windows"
     long long current_build = 0;   // 本机构建号；0 表示跳过 build 比较
     std::string install_note;      // 弹窗尾部的安装行为说明（平台语义不同）
+    // Fenestra macOS 使用顶层含 .app 的 zip 自动交换；旧 macOS 壳仍使用 dmg/Sparkle。
+    bool prefer_macos_app_zip = false;
     std::time_t check_interval = 24 * 60 * 60; // 后台检查节流间隔
-    // 清单验签可插拔：默认走编译期内嵌公钥的 Ed25519 验签；单测注入假验签。
-    std::function<bool(const std::string &text, std::string *error)> verifier;
+    // 清单验签可插拔：默认走编译期内嵌公钥的 Ed25519 验签并输出已信任 payload；
+    // 单测注入假验签。text 是当前响应原文，payload 供版本解析。
+    std::function<bool(const std::string &text, VerifiedUpdateManifest *verified,
+                       std::string *error)> verifier;
+};
+
+// 最近一次检查的结论快照（供关于页等只读展示；不改变更新策略）。
+enum class UpdateCheckOutcome { NotChecked, UpToDate, UpdateAvailable, Failed };
+
+struct UpdateCheckSnapshot {
+    UpdateCheckOutcome outcome = UpdateCheckOutcome::NotChecked;
+    std::string available_version;
+    std::string checked_at;  // ISO-8601 UTC；空表示尚未检查
+    std::string error;       // outcome == Failed 时的原因
 };
 
 // 更新状态机。非线程安全：所有方法（含 onManifest）必须在同一主线程调用。
@@ -110,14 +130,25 @@ public:
 
     // fetch 结果回流（主线程）。提示行为由触发来源（tick/checkNow）决定。
     void onManifest(int status, const std::string &body, const std::string &error);
+    void onManifest(int status, const std::string &body, const std::string &error,
+                    bool from_envelope, std::uint64_t request_id);
 
     bool isChecking() const { return checking_; }
+
+    // 最近一次检查结论；主线程读写。
+    const UpdateCheckSnapshot &status() const { return status_; }
+
+    // 每次检查结束（成功、失败或用户处理完提示）后回调；主线程调用。
+    void set_completion(std::function<void()> completion) {
+        completion_ = std::move(completion);
+    }
 
     // 包体大小人性化（引擎统一口径，PromptSpec 已内嵌结果，此函数供测试与复用）
     static std::string formatSize(long long bytes);
 
 private:
     void startCheck(bool interactive);
+    void requestManifest(const std::string &url, bool is_envelope);
     void handleFailure(bool interactive, const std::string &reason);
     void handleDecision(bool interactive, const UpdateManifest &manifest,
                         const std::string &manifest_text, std::time_t now);
@@ -133,6 +164,14 @@ private:
     Logger logger_;
     bool checking_ = false;
     bool interactive_ = false; // 当前在途检查的触发来源
+    bool envelope_in_flight_ = false;
+    bool awaiting_response_ = false;
+    bool fallback_requested_ = false;
+    std::uint64_t next_request_id_ = 0;
+    std::uint64_t current_request_id_ = 0;
+    UpdateCheckSnapshot status_;
+    std::function<void()> completion_;
+    void notify_completion();
 };
 
 } // namespace mote

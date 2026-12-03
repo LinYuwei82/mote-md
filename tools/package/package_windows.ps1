@@ -7,6 +7,11 @@ param(
     [string]$BuildDir = "",
     [string]$OutName = "Mote-Windows",
     [string]$Build = "",
+    # 构建目录里的源 exe 与发布目录里的目标名分开：
+    # Fenestra 外壳产物是 MoteFenestraWin.exe，发布时仍落成 Mote.exe，
+    # 以复用 Mote.md ProgID / OpenWithProgids 的安装器关联。
+    [string]$SourceExe = "Mote.exe",
+    [string]$OutExeName = "Mote.exe",
     [switch]$SkipBuild
 )
 
@@ -51,8 +56,8 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { Fail "cmake --build 失败" }
 }
 
-$exe = Join-Path $BuildDir "Mote.exe"
-if (-not (Test-Path $exe)) { Fail "未找到 $exe（先构建或检查 -BuildDir）" }
+$exe = Join-Path $BuildDir $SourceExe
+if (-not (Test-Path $exe)) { Fail "未找到 $exe（先构建或检查 -BuildDir / -SourceExe）" }
 if (-not (Test-Path $loader)) { Fail "未找到 $loader（设置 WEBVIEW2_SDK）" }
 
 # 发布清单的 build 必须等于编译时的 MOTE_BUILD，否则客户端会反复提示同一版本；
@@ -73,7 +78,7 @@ if (Test-Path $zip) { Remove-Item $zip -Force }
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 Write-Host "[3/6] 复制可执行文件与 WebView2 Loader"
-Copy-Item $exe $out
+Copy-Item $exe (Join-Path $out $OutExeName)
 Copy-Item $loader $out
 # CMake 已把 loader 拷到构建目录；以 SDK 里那份为准再覆盖一次，版本不受构建目录残留影响
 
@@ -103,14 +108,14 @@ if (-not $dumpbin) {
     if ($candidate) { $dumpbin = $candidate.FullName }
 }
 if (-not $dumpbin) { Fail "找不到 dumpbin.exe（在 VS 开发者环境中运行）" }
-$dump = & $dumpbin /dependents (Join-Path $out "Mote.exe") | Out-String
+$dump = & $dumpbin /dependents (Join-Path $out $OutExeName) | Out-String
 $deps = [regex]::Matches($dump, "(?im)^\s*([A-Za-z0-9_.\-]+\.dll)\s*$") |
     ForEach-Object { $_.Groups[1].Value }
 $allowed = @(
     "USER32.dll", "ole32.dll", "OLEAUT32.dll", "ADVAPI32.dll", "SHLWAPI.dll",
     "SHELL32.dll", "COMCTL32.dll", "KERNEL32.dll", "GDI32.dll", "COMDLG32.dll",
     "VERSION.dll", "WINMM.dll", "WS2_32.dll", "DWMAPI.dll", "UXTHEME.dll",
-    "WINHTTP.dll", "BCRYPT.dll", "ntdll.dll", "WebView2Loader.dll"
+    "WINHTTP.dll", "BCRYPT.dll", "DBGHELP.dll", "ntdll.dll", "WebView2Loader.dll"
 )
 $unexpected = $deps | Where-Object { $allowed -notcontains $_ -and $_ -notlike "api-ms-*" }
 if ($unexpected) { Fail ("依赖里出现非系统/非 Loader DLL：" + ($unexpected -join ", ")) }
@@ -118,7 +123,7 @@ if ($unexpected) { Fail ("依赖里出现非系统/非 Loader DLL：" + ($unexpe
 Write-Host "[6/6] 压缩"
 Compress-Archive -Path $out -DestinationPath $zip -Force
 
-$exeSize = (Get-Item (Join-Path $out "Mote.exe")).Length
+$exeSize = (Get-Item (Join-Path $out $OutExeName)).Length
 $loaderSize = (Get-Item (Join-Path $out "WebView2Loader.dll")).Length
 $zipSize = (Get-Item $zip).Length
 Write-Host ""

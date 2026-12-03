@@ -11,6 +11,18 @@
 #include "env.h"
 #include "win_encoding/encoding.h"
 
+#if defined(MOTE_FENESTRA_UPDATER)
+// Fenestra 更新模块：清单拉取 / 异步下载 / 应用策略由框架提供。
+#include "fns/updater/apply.h"
+#include "fns/updater/http.h"
+#include "fns/updater/updater.h"
+#include "mote/update_fenestra.h"
+
+#include <cstdint>
+#include <expected>
+#include <utility>
+#endif
+
 #include <bcrypt.h>
 #include <commctrl.h>
 #include <shellapi.h>
@@ -65,8 +77,14 @@ namespace {
 
 #include "updater_win_support.inc"
 #include "updater_win_checksum.inc"
+#if defined(MOTE_FENESTRA_UPDATER)
+// Fenestra 外壳：网络与下载走 fns::updater，安装走 ApplyStrategy。
+#include "updater_win_fenestra_net.inc"
+#include "updater_win_fenestra_flow.inc"
+#else
 #include "updater_win_http.inc"
 #include "updater_win_flow.inc"
+#endif
 #include "updater_win_adapters.inc"
 } // namespace
 

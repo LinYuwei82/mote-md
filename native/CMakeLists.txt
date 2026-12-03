@@ -12,6 +12,24 @@ endif()
 get_filename_component(MOTE_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
 set(MOTE_SHELL_MAC "${MOTE_REPO_ROOT}/shell/mac")
 set(MOTE_SHELL_WIN "${MOTE_REPO_ROOT}/shell/win")
+set(MOTE_SHELL_FENESTRA_MAC "${MOTE_REPO_ROOT}/shell/fenestra_mac")
+set(MOTE_SHELL_FENESTRA_WIN "${MOTE_REPO_ROOT}/shell/fenestra_win")
+
+# Step 1/2：用 Fenestra 的 Cocoa / Win32 外壳构建独立 target（旧 shell/mac、shell/win 保留，随时回滚）。
+# Fenestra 是独立仓库；默认不参与构建，显式开启时才要求 FENESTRA_ROOT。
+option(MOTE_FENESTRA_SHELL "构建 Fenestra 外壳（macOS: MoteFenestra；Windows: MoteFenestraWin）" OFF)
+# Mote 的更新链依赖 Fenestra 的 fns_updater（异步下载 / keyring / ApplyStrategy）。
+# 必须在下面 add_subdirectory(fenestra) 之前打开；Fenestra 默认 OFF。
+if(MOTE_FENESTRA_SHELL)
+  set(FENESTRA_ENABLE_UPDATER ON CACHE BOOL "构建 Fenestra 更新模块（MoteFenestra 依赖）" FORCE)
+endif()
+set(MOTE_FENESTRA_ROOT "$ENV{FENESTRA_ROOT}" CACHE PATH
+    "Fenestra 仓库根目录（也可用环境变量 FENESTRA_ROOT）")
+# 兼容直接传 -DFENESTRA_ROOT=... 的写法（与 mdpad 的约定一致）。
+if(NOT MOTE_FENESTRA_ROOT AND FENESTRA_ROOT)
+  set(MOTE_FENESTRA_ROOT "${FENESTRA_ROOT}" CACHE PATH
+      "Fenestra 仓库根目录（也可用环境变量 FENESTRA_ROOT）" FORCE)
+endif()
 
 # 发布/出包构建开关：与 xiaotu / devcard 的 *_RELEASE_BUILD 同一语义。
 # MOTE_STRICT_BUILD 是历史名字，保留为兼容别名；两个平台分支共用这一处定义。
@@ -162,7 +180,8 @@ enable_testing()
 add_executable(mote_core_tests tests/core_tests.cpp)
 target_link_libraries(mote_core_tests PRIVATE mote_update)
 target_compile_definitions(mote_core_tests PRIVATE
-  MOTE_UPDATE_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../tools/release/update_compare_vectors.json")
+  MOTE_UPDATE_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../tools/release/update_compare_vectors.json"
+  MOTE_ENVELOPE_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../tools/release/update_envelope_vectors.json")
 if(MSVC)
   target_compile_options(mote_core_tests PRIVATE /utf-8 /W4)
 else()
@@ -179,6 +198,23 @@ else()
   target_compile_options(win_encoding_tests PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall>")
 endif()
 add_test(NAME win_encoding_tests COMMAND win_encoding_tests)
+
+# Fenestra 更新桥接单测：keyring 选钥、清单验签与用途隔离（复用发布向量）。
+if(MOTE_FENESTRA_SHELL)
+  add_executable(update_fenestra_tests tests/update_fenestra_tests.cpp)
+  target_link_libraries(update_fenestra_tests PRIVATE mote_update_fenestra)
+  target_compile_definitions(update_fenestra_tests PRIVATE
+    MOTE_ENVELOPE_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../tools/release/update_envelope_vectors.json")
+  set_target_properties(update_fenestra_tests PROPERTIES
+    CXX_STANDARD 23
+    CXX_STANDARD_REQUIRED ON)
+  if(MSVC)
+    target_compile_options(update_fenestra_tests PRIVATE /utf-8 /W4)
+  else()
+    target_compile_options(update_fenestra_tests PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall>")
+  endif()
+  add_test(NAME update_fenestra_tests COMMAND update_fenestra_tests)
+endif()
 
 if(WIN32)
   # ---------------------------------------------------------------- Windows
@@ -288,6 +324,95 @@ if(WIN32)
         "${MOTE_WEBVIEW2_LOADER}" "$<TARGET_FILE_DIR:Mote>/WebView2Loader.dll")
   else()
     message(WARNING "未找到 ${MOTE_WEBVIEW2_LOADER}，运行时需手动提供 WebView2Loader.dll")
+  endif()
+
+  # ---------------------------------------------------------------- MoteFenestraWin
+  # Step 2：同一个 core、同一份 resources/web，只把 shell/win 换成 Fenestra 的 Win32 后端。
+  if(MOTE_FENESTRA_SHELL)
+    if(NOT MOTE_FENESTRA_ROOT OR NOT EXISTS "${MOTE_FENESTRA_ROOT}/CMakeLists.txt")
+      message(FATAL_ERROR
+        "MOTE_FENESTRA_SHELL=ON 需要 Fenestra 仓库：-DMOTE_FENESTRA_ROOT=<path> 或环境变量 FENESTRA_ROOT")
+    endif()
+    file(READ "${MOTE_FENESTRA_ROOT}/include/fns/kernel/runtime.h" _mote_fns_runtime_h)
+    file(READ "${MOTE_FENESTRA_ROOT}/include/fns/kernel/webview.h" _mote_fns_webview_h)
+    foreach(_mote_fns_symbol
+        set_clipboard_html clipboard_image_png export_pdf
+        set_file_drop_handler perform_standard_edit eval_with_result on_message post_text)
+      string(FIND "${_mote_fns_runtime_h}${_mote_fns_webview_h}"
+             "${_mote_fns_symbol}" _mote_fns_symbol_pos)
+      if(_mote_fns_symbol_pos EQUAL -1)
+        message(FATAL_ERROR
+          "当前 Fenestra 缺少 MoteFenestraWin 需要的 API: ${_mote_fns_symbol}。"
+          "请使用包含这些 API 的 Fenestra 版本（Step 2 以 5175718 为基线）。")
+      endif()
+    endforeach()
+
+    add_subdirectory("${MOTE_FENESTRA_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/fenestra"
+                     EXCLUDE_FROM_ALL)
+
+    add_executable(MoteFenestraWin WIN32
+      "${MOTE_SHELL_FENESTRA_WIN}/main.cpp"
+      "${MOTE_SHELL_FENESTRA_WIN}/mote_fenestra_win_shell.cpp"
+      "${MOTE_SHELL_FENESTRA_WIN}/mote_fenestra_win_menu.cpp"
+      "${MOTE_SHELL_FENESTRA_WIN}/mote_fenestra_win_page.cpp"
+      # 纯 Win32 的对话框、HTML 图片内联、PDF 打印与更新适配，与旧壳共用实现。
+      "${MOTE_SHELL_WIN}/dialogs.cpp"
+      "${MOTE_SHELL_WIN}/about_dialog.cpp"
+      "${MOTE_SHELL_WIN}/html_export.cpp"
+      "${MOTE_SHELL_WIN}/pdf_export.cpp"
+      "${MOTE_SHELL_WIN}/updater_win.cpp"
+      "${CMAKE_CURRENT_BINARY_DIR}/app.rc")
+
+    target_include_directories(MoteFenestraWin PRIVATE
+      "${MOTE_REPO_ROOT}"
+      "${MOTE_SHELL_FENESTRA_WIN}"
+      "${MOTE_SHELL_WIN}"
+      "${MOTE_WEBVIEW2_SDK}/build/native/include")
+
+    target_link_libraries(MoteFenestraWin PRIVATE
+      mote_core fns_kernel fns_platform mote_update mote_update_fenestra win_encoding
+      user32 gdi32 ole32 oleaut32 uuid advapi32 shlwapi shell32 comctl32
+      urlmon windowscodecs winhttp bcrypt)
+
+    target_compile_definitions(MoteFenestraWin PRIVATE
+      UNICODE _UNICODE NOMINMAX _WIN32_WINNT=0x0A00
+      MOTE_VERSION="${MOTE_VERSION}"
+      MOTE_BUILD=${MOTE_BUILD}
+      MOTE_BUILD_STR="${MOTE_BUILD}"
+      MOTE_BUILD_HASH="${MOTE_BUILD_HASH}"
+      MOTE_FENESTRA_UPDATER=1)
+
+    target_compile_options(MoteFenestraWin PRIVATE /utf-8 /W4 /permissive-)
+    # app.rc 内嵌 Common Controls v6 manifest，关掉链接器自动生成的 manifest。
+    target_link_options(MoteFenestraWin PRIVATE /MANIFEST:NO)
+
+    # Fenestra 头文件使用 C++23（std::expected）；核心库仍是 C++20。
+    set_target_properties(MoteFenestraWin PROPERTIES
+      CXX_STANDARD 23
+      CXX_STANDARD_REQUIRED ON
+      OUTPUT_NAME "MoteFenestraWin")
+
+    fns_copy_webview2_loader(MoteFenestraWin)
+    add_dependencies(MoteFenestraWin mote_editor_bundle mote_editor_css_bundle)
+
+    add_custom_command(TARGET MoteFenestraWin POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MoteFenestraWin>/web"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MOTE_REPO_ROOT}/resources/web/editor.html"
+        "${MOTE_REPO_ROOT}/resources/web/mermaid.min.js"
+        "$<TARGET_FILE_DIR:MoteFenestraWin>/web"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MOTE_EDITOR_CSS_BUNDLE}" "$<TARGET_FILE_DIR:MoteFenestraWin>/web/editor.css"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MOTE_EDITOR_BUNDLE}" "$<TARGET_FILE_DIR:MoteFenestraWin>/web/editor.js"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MoteFenestraWin>/fonts"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MOTE_REPO_ROOT}/resources/fonts/JetBrainsMono-Light.ttf"
+        "$<TARGET_FILE_DIR:MoteFenestraWin>/fonts/JetBrainsMono-Light.ttf"
+      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:MoteFenestraWin>/samples"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${MOTE_REPO_ROOT}/resources/samples/welcome.md"
+        "$<TARGET_FILE_DIR:MoteFenestraWin>/samples/welcome.md")
   endif()
 else()
   # ------------------------------------------------------------------ macOS
@@ -467,6 +592,119 @@ else()
       COMMAND ditto "${MOTE_SPARKLE_FRAMEWORK}"
         "$<TARGET_BUNDLE_CONTENT_DIR:Mote>/Frameworks/Sparkle.framework"
       COMMENT "Copy Sparkle.framework into .app bundle (symlinks resolved)")
+  endif()
+
+  # ---------------------------------------------------------------- MoteFenestra
+  # 独立 target：同一个 core、同一份 resources/web，只把 AppKit 外壳换成 Fenestra。
+  if(MOTE_FENESTRA_SHELL)
+    if(NOT MOTE_FENESTRA_ROOT OR NOT EXISTS "${MOTE_FENESTRA_ROOT}/CMakeLists.txt")
+      message(FATAL_ERROR
+        "MOTE_FENESTRA_SHELL=ON 需要 Fenestra 仓库：-DMOTE_FENESTRA_ROOT=<path> 或环境变量 FENESTRA_ROOT")
+    endif()
+
+    # Step 1 用到的 Fenestra 能力：结构化剪贴板/图片、文件拖放、标准编辑、
+    # PDF 导出、带结果 eval。当前 Fenestra 工作树已包含（HEAD 尚未提交）。
+    # 提前给出明确报错，避免落到 C++ 编译错误里。
+    file(READ "${MOTE_FENESTRA_ROOT}/include/fns/kernel/runtime.h" _mote_fns_runtime_h)
+    file(READ "${MOTE_FENESTRA_ROOT}/include/fns/kernel/webview.h" _mote_fns_webview_h)
+    foreach(_mote_fns_symbol
+        set_clipboard_html clipboard_image_png export_pdf
+        set_file_drop_handler perform_standard_edit eval_with_result)
+      string(FIND "${_mote_fns_runtime_h}${_mote_fns_webview_h}"
+             "${_mote_fns_symbol}" _mote_fns_symbol_pos)
+      if(_mote_fns_symbol_pos EQUAL -1)
+        message(FATAL_ERROR
+          "当前 Fenestra 缺少 MoteFenestra 需要的 API: ${_mote_fns_symbol}。"
+          "Step 1 按 Fenestra 工作树（含未提交的 kernel/platform 改动）验证，"
+          "请使用包含这些 API 的 Fenestra 版本。")
+      endif()
+    endforeach()
+
+    # EXCLUDE_FROM_ALL：只构建 MoteFenestra 依赖的 fns_kernel / fns_platform 等，
+    # 不把 Fenestra 的测试与样例拖进默认构建。
+    # Fenestra 的 .mm 与头文件同样按 C++23 编译（std::expected）；本目录为旧壳
+    # 设过 CMAKE_OBJCXX_STANDARD=20，这里临时切到 23，返回后恢复。
+    set(_mote_saved_objcxx_standard "${CMAKE_OBJCXX_STANDARD}")
+    set(_mote_saved_objcxx_required "${CMAKE_OBJCXX_STANDARD_REQUIRED}")
+    set(CMAKE_OBJCXX_STANDARD 23)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    add_subdirectory("${MOTE_FENESTRA_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/fenestra"
+                     EXCLUDE_FROM_ALL)
+    set(CMAKE_OBJCXX_STANDARD "${_mote_saved_objcxx_standard}")
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED "${_mote_saved_objcxx_required}")
+
+    set(MOTE_FENESTRA_EXECUTABLE_NAME "MoteFenestra")
+    # Fenestra 壳不使用 Sparkle/appcast：直接读取 v2 manifest.json。
+    # MOTE_UPDATE_URL 仍可在运行时覆盖（本地联调）。
+    set(MOTE_UPDATE_MANIFEST_URL
+      "https://dl.xiaotu.online/mote/updates/stable/manifest.json"
+      CACHE STRING "Fenestra macOS 壳的 v2 更新清单地址")
+    configure_file(
+      "${MOTE_SHELL_FENESTRA_MAC}/Info.plist.in"
+      "${CMAKE_CURRENT_BINARY_DIR}/Info-fenestra.plist"
+      @ONLY)
+
+    add_executable(MoteFenestra MACOSX_BUNDLE
+      ${MOTE_SHELL_FENESTRA_MAC}/main.mm
+      ${MOTE_SHELL_FENESTRA_MAC}/mote_fenestra_shell.mm
+      ${MOTE_SHELL_FENESTRA_MAC}/mote_fenestra_menus.mm
+      ${MOTE_SHELL_FENESTRA_MAC}/mote_fenestra_page.mm
+      # 纯 AppKit 的对话框、导出图片内联与 A4 分页 PDF 导出，与旧壳共用实现。
+      ${MOTE_SHELL_MAC}/dialogs.mm
+      ${MOTE_SHELL_MAC}/html_export.mm
+      ${MOTE_SHELL_MAC}/pdf_export.mm
+      # 更新壳：v2 清单验签、zip 下载与 Fenestra bundle 交换，不链接 Sparkle。
+      ${MOTE_SHELL_MAC}/updater.mm
+      ${MOTE_WEB_FILES}
+      ${MOTE_FONT_FILES}
+      ${MOTE_SAMPLE_FILES}
+      ${MOTE_ICON_FILES})
+
+    target_include_directories(MoteFenestra PRIVATE
+      "${MOTE_REPO_ROOT}"
+      "${MOTE_SHELL_FENESTRA_MAC}"
+      "${MOTE_SHELL_MAC}")
+
+    target_compile_options(MoteFenestra PRIVATE
+      "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>"
+      "$<$<COMPILE_LANGUAGE:CXX>:-Wall>"
+      "$<$<COMPILE_LANGUAGE:OBJCXX>:-Wall>")
+
+    # Fenestra 的头文件用 C++23（std::expected）；外壳 .mm 也按 C++23 编译。
+    set_target_properties(MoteFenestra PROPERTIES
+      OBJCXX_STANDARD 23
+      OBJCXX_STANDARD_REQUIRED ON
+      CXX_STANDARD 20
+      CXX_STANDARD_REQUIRED ON
+      MACOSX_BUNDLE_BUNDLE_NAME "MoteFenestra"
+      MACOSX_BUNDLE_GUI_IDENTIFIER "com.mote.MoteFenestra"
+      MACOSX_BUNDLE_BUNDLE_VERSION "${MOTE_BUILD}"
+      MACOSX_BUNDLE_SHORT_VERSION_STRING "${MOTE_VERSION}"
+      MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_BINARY_DIR}/Info-fenestra.plist")
+
+    target_compile_definitions(MoteFenestra PRIVATE
+      MOTE_VERSION="${MOTE_VERSION}"
+      MOTE_BUILD=${MOTE_BUILD}
+      MOTE_FENESTRA_UPDATER=1
+      MOTE_UPDATE_MANIFEST_URL="${MOTE_UPDATE_MANIFEST_URL}")
+
+    target_link_libraries(MoteFenestra PRIVATE
+      mote_core
+      mote_update_fenestra
+      fns_kernel
+      fns_platform
+      "-framework Cocoa"
+      "-framework WebKit"
+      "-framework UniformTypeIdentifiers")
+
+    # 不在此链接或拷贝 Sparkle：Fenestra 壳只使用 v2 manifest + app zip 自动交换。
+    # 清掉旧构建树遗留的副本，避免增量构建把已废弃 framework 继续带进 app。
+    add_custom_command(TARGET MoteFenestra POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E rm -rf
+        "$<TARGET_BUNDLE_CONTENT_DIR:MoteFenestra>/Frameworks/Sparkle.framework"
+      COMMENT "Remove stale Sparkle.framework from MoteFenestra.app")
+
+    add_dependencies(MoteFenestra mote_editor_bundle mote_editor_css_bundle)
   endif()
 endif()
 

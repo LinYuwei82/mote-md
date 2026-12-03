@@ -81,6 +81,7 @@
 - **选择**：一个窗口一篇文档；外部打开一律新窗口；同路径已打开则聚焦既有窗口。mac 由 AppDelegate 持 `moteWindows` 注册表路由命令；win 消息循环上收 `main.cpp`、窗口注册表 + `GWLP_USERDATA` 钩子路由、单实例转发改投新窗口。撤销栈天然按窗口隔离（每窗独立前端实例）。
 - **理由**：与编辑器内核「页面即文档」模型一致，隔离性最好；聚焦而非重复打开避免同文件双窗口互踩。
 - **代价**：菜单状态/键监视器上收到应用级；关窗/退出要遍历注册表逐个做脏保存询问。「最近打开」存储 mac=`UserDefaults Moterecent_files`、win=`HKCU\Software\Mote`，各 10 条、最新在前、不存在置灰。
+- **Fenestra macOS 外壳的退出与关窗差异（2026-12-03，`8687aca`）**：应用级退出（Cmd+Q、菜单「退出」、Dock 退出）接框架 `quit_guard`，由框架找第一个脏窗口、激活并只问「退出 / 取消」；dirty 由 `EditorController` 经 `set_window_dirty` 推入，文案由应用覆盖。普通关窗（包括关闭最后一个窗口）仍走 Mote 自己的 `windowShouldClose:`，询问「保存 / 不保存 / 取消」；最后一个窗口在保存或放弃修改后关闭并触发终止，框架随后对这次内部终止放行，不再重复弹「退出 / 取消」。**这是有意的流程分工，不是行为不一致**：窗口关闭流程（含保存与另存）归应用，应用退出确认归框架。改动此处时不要把关窗也改成 `quit_guard` 的两选一，也不要在最后窗口关闭后的终止里再次询问。
 
 ### 12. 「关于 Mote」双平台原生控件对话框（1.0.30 已发布）
 
@@ -88,6 +89,7 @@
 - **选择**：mac `shell/mac/about_window.mm` 代码构建 NSWindow（无 xib）；win `shell/win/about_dialog.cpp` 手写 Win32 模态框（无 .rc 资源）。文案版式逐字对齐：图标 / Mote / 版本 x.y.z (build) / 版权 / 官网链接 / 检查更新… / 关闭。入口不进 core 命令表，走 shell 私有 id（win `kAboutCommandId=40007`）。
 - **理由**：与薄壳架构一致、零额外资源、打开开销小；复用各自现成更新链路。
 - **代价**：双端两处实现要人工保持文案同步（1.0.32 版权行「小图→小兔」即双端同改）。win 侧踩坑：控制 id 不能用 `IDC_*` 前缀（`IDC_ICON` 是 winuser.h 游标宏），变量名避开 `small`（rpcndr.h `#define small char`）；SysLink 超链接控件**不支持 `SS_CENTER`**（永远左对齐），需 `LM_GETIDEALSIZE` 取理想宽度后手动居中（1.0.31 修复）。
+- **Fenestra 差异（2026-12-03）**：macOS Fenestra 不再走 `about_window.mm`，改用框架 `AboutOptions` 关于页（版本/构建/更新状态/诊断路径/官网/动作），入口仍叫「关于 Mote」；Windows Fenestra 复用旧壳 `about_dialog.cpp`。UI 文案不再由两处手写保持同步，macOS 侧改由 `main.mm` 的 `config.about` 配置。
 
 ### 13. 构建号 stamp 用 extern "C" + /INCLUDE 强制保留
 
@@ -120,13 +122,16 @@
 - **跨块查找需要显式换行**：**设计取舍**（见 §二 决策 5）——块与块之间按一个虚拟换行参与检索，查询需用 `⌥↩` 或粘贴多行输入换行；单命中可以跨行内标记，但边界落在格式内部时替换拒绝；跨代码块/表格/分隔线的替换主动拒绝，避免把围栏或表格列切坏。
 - **目录在源码模式隐藏**：设计取舍（源码模式显示纯文本时 TOC 无意义）。
 - **Typora 体积对比数据缺失**：仓库内无存档，**未验证**。
+- **Fenestra Windows 未验收**：`MoteFenestraWin` 目标可构建，但未进入 `release-windows.yml`、默认打包或实机矩阵，不能当作发布路径。
+- **Fenestra macOS PDF 版式已对齐旧壳**：Fenestra 已改为与旧壳共用 `pdf_export.mm`，不再走框架整页 `export_pdf`。2026-12-03 用同一份欢迎文档复验：5 页 A4，页边距、正文字体/字号、代码字体、表格与图片分页均与旧壳一致，逐页渲染像素一致；空文档、120 行长表格、200×4000 超大图片三类边界用例也与旧壳逐像素一致。详见 [PDF 版式对比](PDF版式对比-Fenestra-vs-旧壳-1.0.40.md)。
+- **旧 Sparkle 客户端不能无感迁移**：已安装 1.0.40 旧壳的用户需要手动下载安装，不会自动升级；旧壳不能保证识别 Fenestra 的 zip/签名信封，必须手动下载新 DMG 覆盖安装。
 
 > 已解决（从本节移除）：
 > - ~~Ad-hoc 签名、未公证~~ — 1.0.6 已切换 Developer ID 签名 + Apple 公证 + stapler，首次打开不再需右键放行。
 
 ## 四、分支命名与归属
 
-- **平台专属工作**用 `win/<主题>`、`mac/<主题>`。平台专属文件包括 `shell/win/*`、`shell/mac/*`、`tools/package/package_macos.sh`、`tools/package/package_windows.ps1`，以及 `packaging/` 下的安装包资源（`build_installer.ps1`、`mote.iss`、`macos/` 等）。
+- **平台专属工作**用 `win/<主题>`、`mac/<主题>`。平台专属文件包括 `shell/win/*`、`shell/mac/*`、`shell/fenestra_mac/*`、`shell/fenestra_win/*`、`modules/update-fenestra/*`、`tools/package/package_macos.sh`、`tools/package/package_fenestra_macos.sh`、`tools/package/package_windows.ps1`，以及 `packaging/` 下的安装包资源（`build_installer.ps1`、`mote.iss`、`macos/` 等）。
 - **共享代码**（`core/*`、`resources/web/src/*`（含 `css/`）、`native/CMakeLists.txt`、`resources/` 其余内容）的改动可以落在任一功能分支上，但提交信息里要写明「共享层」。
 - 一条分支上如果混入了另一平台机器的提交，**合并前在 PR 描述里注明**，不通过改写历史来「纠正」。
 - **现状记录（2026-11-11）**：`mac/clipboard` 上除 Mac 侧三笔外，还包含 Windows 机器提交的 `64c8780`、`aa561f9` 两笔共享层修复；内容不涉及 Windows 专属文件，按上述规则处理、不改写历史。
@@ -146,4 +151,14 @@
 
 - **`v0.3.1` 保持现状（2026-11-11 决定）**：tag 为 annotated，指向 `bbc0369`；当时 `main` 的 HEAD 是 `c2a3afb`，两者只差发行说明里 macOS 校验值的大小写（纯文档改动，产物零差异）。因此不删除、不重打、也不把 tag 挪到 `c2a3afb`——已发布的引用不轻易改写。
 - **`mac/clipboard-followups` 留到 0.3.2**：该分支上的 `a9f0aa9`（复制保留行内代码反引号）与 `35205c8`（多行粘贴保留换行）是 0.3.1 打包之后的新改动，不并入 0.3.1，也不在 `v0.3.1` 覆盖范围内，待下个版本一并发布。
+
+## 六、Fenestra 外壳迁移交接快照（2026-12-03）
+
+> 本节是带时间戳的工作区事实，不是长期架构承诺；后续提交、合并或发布后应重新核对，不能把本快照当作最新状态。
+
+- **分支与 HEAD**：`refactor/fenestra-shell`。首次核对时 HEAD 为 `e0bf992`；本次文档提交前 HEAD 为 `2bc8867`（`fix(mac): 为 Fenestra 更新接入 NSURLSession`），与 `origin/refactor/fenestra-shell`（`c8549da`）相差 2 个提交（本地领先）；本轮文档改动在它之上另行提交。
+- **相对 `main` 的规模**：`2bc8867` 时 `origin/main...HEAD` 为 54 个文件、7,558 行新增、207 行删除。主要包括 Fenestra macOS/Windows 外壳、开发态 Vite/IPC 适配、Fenestra 更新链接入、打包脚本与测试。该数字只描述当时差异，不代表全部迁移已验收或可发布。
+- **未提交内容**：文档核对开始时工作区干净（`shell/mac/updater.mm` 已由 `2bc8867` 提交），仅 `docs/Mote-重构前体检-结论.md` 为未跟踪文件，该文件在本轮文档提交中一并加入。核对期间另一会话又修改了 `tools/release/guard.py`、`tools/release/guard.sha256`、`tools/release/publish_macos.sh`（Fenestra 发布校验），本轮文档提交未包含这三个代码文件；继续重构前仍须重新读取 `git status`，不能按旧 diff 覆盖其他会话的新改动。
+- **worktree 登记**：`/private/tmp/mote-save-verify`（`8e8746f`）、`/private/tmp/mote-sparkle-before-size`（`c1bece3`）为 detached HEAD；`/private/tmp/mote-verify`（`e0bf992`）标记为 `prunable`；`/Users/lin/Documents/Trae-CN/temp_20261203_76/mote-sparkle-split`（`macmini/sparkle-split`，`8e8746f`）为另一检出。本次只记录，未执行 `worktree prune`，也未删除任何临时目录。
+- **验证边界**：本次只执行 Git 只读核对与文档补写，没有重新编译、运行测试、做双平台真机交互或发布验证，因此不得据此宣称 Fenestra 迁移已经全量通过。
 

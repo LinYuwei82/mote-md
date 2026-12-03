@@ -313,7 +313,10 @@ def test_artifact_dirs() -> None:
         check("dist" in text, f"{rel} 未把本地产物/清单落到 dist/")
         check("manifest.json" in text, f"{rel} 未生成或读取 manifest.json")
         if rel.endswith("publish_macos.sh"):
-            check("appcast.xml" in text, f"{rel} 缺少 appcast.xml")
+            check("MAC_UPDATE_MODE" in text and "ZIP_PATH" in text,
+                  f"{rel} 缺少 Fenestra zip 发布分支")
+            check("appcast.xml" in text,
+                  f"{rel} 缺少显式 legacy Sparkle appcast 分支")
     for rel in PACKAGE_SCRIPTS:
         text = texts.get(rel)
         if text is None:

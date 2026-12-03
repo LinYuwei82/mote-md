@@ -18,14 +18,15 @@ git clone git@gitee.com:lin-yuwei168/mote-md.git
 
 平台专属文件可以两边同时改：
 
-- macOS：`shell/mac/*`、`tools/package/package_macos.sh`
-- Windows：`shell/win/*`、`tools/package/package_windows.ps1`、`packaging/build_installer.ps1` 与 `packaging/mote.iss`（安装包）
+- macOS：`shell/mac/*`、`shell/fenestra_mac/*`、`tools/package/package_macos.sh`、`tools/package/package_fenestra_macos.sh`
+- Windows：`shell/win/*`、`shell/fenestra_win/*`、`tools/package/package_windows.ps1`、`packaging/build_installer.ps1` 与 `packaging/mote.iss`（安装包）
 
 **共享处同一时间只允许一台机器改**：
 
 - `core/*`（协议、状态机、菜单表、图片落盘、分片切分、更新判定）
+- `modules/update/*`、`modules/update-fenestra/*`、`modules/win_encoding/*`
 - `resources/web/*`（`editor.html` / `mermaid.min.js`，以及 `src/*.js`、`src/css/*.css` 源码分片）
-- `native/CMakeLists.txt`、`VERSION.txt`
+- `native/CMakeLists.txt`、`VERSION.txt`、`BUILD.txt`
 - 其它两端共用的外壳与接口：`shell/*` 里的公共头文件
 
 规矩：改之前先 `git pull`；这台机器把改动合入 `main` 之前，另一台不得动同一处。必须并行时先约定到文件级范围（例如一边只改 `editor.js` 的查找部分，另一边只改 CSS），避免同一文件双写。
@@ -58,14 +59,14 @@ git status -sb
 
 发版顺序固定，不跳步：
 
-1. Mac 跑打包（`tools/package/package_macos.sh`）；
-2. Windows 跑打包；
+1. Mac 跑打包：当前发布链用 `tools/package/package_fenestra_macos.sh`（需要 Fenestra 仓库）；只有回滚旧壳才用 `package_macos.sh`；
+2. Windows 跑打包（旧壳 `package_windows.ps1`；Fenestra Windows 暂未进入发布流程）；
 3. 两个产物都成功；
 4. 才在 `main` 上打 `<project>-v<semver>+<build>` 并推（`python3 tools/release/release_tag.py create --push`，版本读 `VERSION.txt`、构建号读 `BUILD.txt`）；
 5. 另一台 `git pull` 对齐并 fetch tag。
 
 版本号以仓库根 `VERSION.txt` 为准：CMake 读它填 `Info.plist`、Windows 资源版本与 DMG 文件名，
-`resources/win/app.rc` 由 CMake 从 `app.rc.in` 生成，不需要手工同步。
+`resources/win/app.rc` 由 CMake 从 `app.rc.in` 生成，不需要手工同步。正式构建号只读仓库根 `BUILD.txt`。
 
 ## 6. 已知事故记录
 
@@ -103,7 +104,7 @@ bash tools/preflight.sh              # 构建 + 启动冒烟
 bash tools/preflight.sh --no-smoke   # 只构建
 ```
 
-- 依次做：打印当前分支与未提交改动 → 在独立目录（默认 `/tmp/mote-preflight`，可用 `MOTE_PREFLIGHT_DIR` 覆盖）跑 `cmake` 原生构建 → 用项目自带的 `MOTE_EVAL` 钩子启动一次冒烟（超时自动退出），打印块数、图片数等指标。
+- 依次做：打印当前分支与未提交改动 → 在独立目录（默认 `/tmp/mote-preflight`，可用 `MOTE_PREFLIGHT_DIR` 覆盖）跑 `cmake` 原生构建（默认旧壳，不覆盖 Fenestra） → 用项目自带的 `MOTE_EVAL` 钩子启动一次冒烟（超时自动退出），打印块数、图片数等指标。改动 Fenestra 壳时需另按 README 的 `build/fenestra` 命令构建并运行。
 - 失败时高亮第一条 `error:` 并以非 0 退出，完整日志留在构建目录的 `build.log`。
 
 Windows 侧没有对应脚本：按 [windows-native-build-setup.md](windows-native-build-setup.md)

@@ -1,11 +1,12 @@
 name: CI
 
 # 每次 push / PR 都跑一遍 Windows 构建与单元测试。
+# 另跑 windows-fenestra：交叉检出 Fenestra（公开仓库）构建 MoteFenestraWin 与三项单测。
 # 发布走 release-windows.yml（手动触发，含打包与上传），这里只做回归验证。
 
 on:
   push:
-    branches: [main]
+    branches: [main, refactor/fenestra-shell]
   pull_request:
   workflow_dispatch:
 
@@ -38,6 +39,7 @@ jobs:
         run: |
           python3 tools/release/guard.py selftest
           python3 tools/release/manifest_v2.py selftest
+          python3 tools/release/test_manifest_envelope.py
           python3 tools/release/test_release_layout.py
           for t in test_release_tag test_version_bump test_guard test_guard_manifest test_publish_release; do
             python3 tools/release/$t.py
@@ -122,3 +124,79 @@ jobs:
                   raise SystemExit(f'构建期 {Path(actual_path).name} 与 src 拼接结果不一致')
               print(f'构建期 {Path(actual_path).name} 与 src 拼接结果一致')
           PY
+
+  # Fenestra Windows 外壳回归网：旧 windows job 不覆盖 shell/fenestra_win 与
+  # update_fenestra_tests。只做构建+单测+产物冒烟，不签名、不上传（发布链另议）。
+  windows-fenestra:
+    name: Windows Fenestra 构建与测试
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      # Fenestra 依赖固定到已验证提交：mote 侧跨机验证通过后手动 bump。
+      # native/CMakeLists.txt 的 API 符号探针（基线 5175718）在 configure 期
+      # 拦截版本漂移，这里再 pin 保证同一提交可复现。
+      FENESTRA_REF: 05962bdf41c9145282e607843c25a76a42ee24d3
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检出 Fenestra（公开仓库，只读）
+        uses: actions/checkout@v4
+        with:
+          repository: LinYuwei82/fenestra
+          ref: ${{ env.FENESTRA_REF }}
+          path: extern/fenestra
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # MoteFenestraWin 仍走 mote 侧 WEBVIEW2_SDK（WebView2LoaderStatic.lib）；
+      # Fenestra 自带的 third_party/webview2 已随仓库检出，无需另备。
+      - name: 取 WebView2 SDK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = '1.0.4314.35'
+          $url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$v/microsoft.web.webview2.$v.nupkg"
+          $nupkg = Join-Path $env:RUNNER_TEMP "webview2.$v.nupkg"
+          $dest = Join-Path $env:RUNNER_TEMP "webview2sdk\pkg"
+          Invoke-WebRequest -Uri $url -OutFile $nupkg -UseBasicParsing
+          New-Item -ItemType Directory -Force $dest | Out-Null
+          Expand-Archive -LiteralPath $nupkg -DestinationPath $dest -Force
+          if (-not (Test-Path (Join-Path $dest 'build\native\include\WebView2.h'))) {
+            throw 'WebView2 SDK 解压后缺少 WebView2.h'
+          }
+          "WEBVIEW2_SDK=$dest" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: 配置（MOTE_FENESTRA_SHELL=ON）
+        shell: bash
+        run: |
+          cmake -S native -B build/fenestra-win -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DMOTE_FENESTRA_SHELL=ON \
+            -DMOTE_FENESTRA_ROOT="$GITHUB_WORKSPACE/extern/fenestra"
+
+      - name: 构建外壳与单测
+        run: cmake --build build/fenestra-win --target MoteFenestraWin mote_core_tests win_encoding_tests update_fenestra_tests
+
+      # add_subdirectory(fenestra) 会把 Fenestra 自己的 70+ 项 CTest 用例一并注册
+      # （其 enable_testing 无条件执行），本 job 只构建 Mote 三个测试可执行文件，
+      # 必须用 -R 限定范围，否则 CTest 会去找未构建的 e2e/gui 用例判 Not Run。
+      - name: 单元测试
+        run: ctest --test-dir build/fenestra-win -R "^(mote_core_tests|win_encoding_tests|update_fenestra_tests)$" --output-on-failure
+
+      - name: 产物冒烟检查
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in MoteFenestraWin.exe WebView2Loader.dll \
+                   web/editor.html web/editor.js web/editor.css web/mermaid.min.js \
+                   fonts/JetBrainsMono-Light.ttf samples/welcome.md; do
+            if [ ! -f "build/fenestra-win/$f" ]; then
+              echo "✗ 缺少产物：$f" >&2
+              exit 1
+            fi
+            echo "✓ $f"
+          done
+

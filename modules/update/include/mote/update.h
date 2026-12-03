@@ -19,8 +19,8 @@ struct UpdateArtifact
 enum class UpdatePlatform { Macos, Windows };
 
 // 在线更新：只负责「策略」——清单解析、版本比较、是否提示更新。
-// 下载与安装由平台层负责（macOS 交给 Sparkle），因此这里不碰网络和文件系统，
-// macOS 与 Windows 共用同一套判定，保证两端看到的结果一致。
+// 下载与安装由平台层负责（旧 macOS 壳交给 Sparkle，Fenestra 壳使用 app zip），
+// 因此这里不碰网络和文件系统，macOS 与 Windows 共用同一套判定。
 //
 // v2 清单是统一的 manifest.json：macOS 与 Windows 各取自己的平台段，
 // 签名验证由 core/verify_signature 负责，这里不重复做。
@@ -40,10 +40,11 @@ struct UpdateManifest
     std::string mandatory_deadline; // 可选，ISO 8601 UTC，仅用于提示升级期限
     std::string mandatory_reason;   // 可选，SECURITY / PROTOCOL / REGULATORY / MIN_SUPPORTED
 
-    // artifacts.<key>：key 枚举 dmg / setup / portable；未知 key 一律忽略。
-    UpdateArtifact dmg;      // macOS 安装包
-    UpdateArtifact setup;    // Windows 安装版
-    UpdateArtifact portable; // Windows 绿色包
+    // artifacts.<key>：key 枚举 dmg / zip / setup / portable；未知 key 一律忽略。
+    UpdateArtifact dmg;       // macOS DMG（手动安装 / 旧壳 Sparkle）
+    UpdateArtifact macos_zip; // macOS app zip（Fenestra 自动交换，顶层须为 .app）
+    UpdateArtifact setup;     // Windows 安装版
+    UpdateArtifact portable;  // Windows 绿色包
 };
 
 // 解析 manifest.json v2。只取 platforms.<platform> 平台段，另一平台与一切未知
@@ -93,6 +94,7 @@ bool mandatoryActive(const UpdateManifest &manifest, std::time_t now);
 // 为空则跳过灰度（兼容尚未接入 install_id 的旧调用方）。
 UpdateDecision decideUpdate(const UpdateManifest &manifest, UpdatePlatform platform,
                             std::string_view currentVersion, std::string_view currentOs,
-                            long long currentBuild, std::string_view installId = {});
+                            long long currentBuild, std::string_view installId = {},
+                            bool preferMacAppZip = false);
 
 } // namespace mote

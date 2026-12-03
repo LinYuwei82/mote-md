@@ -1,32 +1,41 @@
 #!/usr/bin/env bash
-# Mote · macOS 在线更新发布（OSS 清单 + Sparkle 安装，更新清单 Schema v2）
+# Mote · macOS 在线更新发布（更新清单 Schema v2）
 #
-# 输入：已用 Developer ID 签名并通过公证的 DMG（tools/package/package_macos.sh 产出）
-# 动作：EdDSA 签名 → 生成 appcast.xml 与 manifest.json（v2）→ 上传 dl.xiaotu.online → 校验线上可读
+# 默认 MAC_UPDATE_MODE=fenestra：输入签名公证后的 DMG + 顶层 .app zip
+#   （tools/package/package_fenestra_macos.sh 产出），只签 manifest v2；
+#   Fenestra 客户端下载 zip、校验 SHA256、交换 .app 并重启。
+# MAC_UPDATE_MODE=sparkle：仅用于旧 Mote 壳历史回滚，额外生成/上传 appcast，
+#   并要求 Sparkle 私钥与 sign_update。当前 Fenestra 发布链不使用该模式。
+#
+# 动作：生成 manifest.json（v2）→ 上传 dl.xiaotu.online → 校验线上可读
 #
 # 两个清单的分工：
 #   appcast.xml    给 Sparkle 用：下载地址 + EdDSA 签名，Sparkle 验签后才安装（不在 v2 范围）
-#   manifest.json  统一 Schema v2 清单：platforms.macos + Ed25519 签名（见 docs/更新清单Schema-v2.md）
+#   manifest.json  统一 Schema v2 清单：platforms.macos + Ed25519 签名（旧客户端/下载页）
+#   manifest.sig   同源独立信封：payload 为去除 signature 的 canonical v2 正文（新客户端优先）
 # v1 清单（latest.json / windows.json）已于 2026-11-18 全量删除；
-# 本脚本只生成 manifest.json（v2）+ appcast.xml。
+# 两种 mac 模式均生成/上传 manifest.json + manifest.sig；legacy sparkle 额外生成 appcast.xml。
 #
 # 目录约定（与 index.html 现有下载路径同源）：
 #   oss://<bucket>/mote/mote-<ver>-macos-arm64.dmg            长缓存 immutable（v2 命名）
-#   oss://<bucket>/mote/updates/stable/appcast.xml             60 秒缓存
+#   oss://<bucket>/mote/mote-<ver>-macos-arm64.zip            Fenestra 自动更新包（同上）
 #   oss://<bucket>/mote/updates/stable/manifest.json           60 秒缓存
+#   oss://<bucket>/mote/updates/stable/manifest.sig            60 秒缓存，新版优先
+#   oss://<bucket>/mote/updates/stable/appcast.xml             仅 legacy Sparkle 回滚
 #   oss://<bucket>/mote/release-notes-<ver>.html               3600 秒缓存（仓库存在说明页时）
 # 对外地址：
-#   https://dl.xiaotu.online/mote/updates/stable/appcast.xml    ← Info.plist SUFeedURL
-#   https://dl.xiaotu.online/mote/updates/stable/manifest.json  ← 自研检查读取
+#   https://dl.xiaotu.online/mote/updates/stable/manifest.json  ← 两种壳的自研检查读取
+#   https://dl.xiaotu.online/mote/updates/stable/appcast.xml    ← 仅旧壳 SUFeedURL
 #   https://dl.xiaotu.online/mote/release-notes-<ver>.html      ← 清单 notes_url
 #
 # 说明页：未传 NOTES_URL 时自动检测 docs/release-notes-<ver>.html，上传并写进清单；
 #         传了 NOTES_URL 则以传入的绝对地址为准（页面需自行保证可访问）。
 #
-# 依赖：Sparkle 发行包里的 bin/sign_update、python3 + oss2、spctl
+# 依赖：python3 + oss2、spctl；仅 legacy sparkle 模式需要 sign_update
 #
 # 用法：
-#   tools/release/publish_macos.sh                    # 完整发布（默认全量、非强制）
+#   tools/release/publish_macos.sh                    # Fenestra 完整发布（默认全量）
+#   MAC_UPDATE_MODE=sparkle tools/release/publish_macos.sh  # 旧壳历史回滚发布
 #   SKIP_UPLOAD=true tools/release/publish_macos.sh   # 只本地生成清单，不碰 OSS
 #   DMG_PATH=/path/to/x.dmg tools/release/publish_macos.sh
 #   ROLLOUT_PERCENT=10 tools/release/publish_macos.sh # 灰度 10%
@@ -61,18 +70,29 @@ else
 fi
 echo "构建来源：$BUILD_SOURCE = $BUILD"
 
-DMG_PATH="${DMG_PATH:-$REPO_ROOT/dist/Mote-macOS-native-$VERSION.dmg}"
+MAC_UPDATE_MODE="${MAC_UPDATE_MODE:-fenestra}"
+case "$MAC_UPDATE_MODE" in
+  fenestra|sparkle) ;;
+  *) echo "MAC_UPDATE_MODE 必须是 fenestra/sparkle" >&2; exit 2 ;;
+esac
+if [ "$MAC_UPDATE_MODE" = "sparkle" ]; then
+  echo "⚠️  legacy Sparkle 发布模式：仅用于旧 Mote 壳历史回滚，不是当前 Fenestra 发布链"
+  DMG_PATH="${DMG_PATH:-$REPO_ROOT/dist/Mote-macOS-native-$VERSION.dmg}"
+else
+  DMG_PATH="${DMG_PATH:-$REPO_ROOT/dist/Mote-Fenestra-macOS-native-$VERSION.dmg}"
+  ZIP_PATH="${ZIP_PATH:-${DMG_PATH%.dmg}.zip}"
+fi
 [ -f "$DMG_PATH" ] || { echo "DMG 不存在：$DMG_PATH" >&2; exit 1; }
 
 SIGN_KEY="${SIGN_KEY:-$HOME/.config/mote-updates/ed25519_seed.b64}"
 [ -f "$SIGN_KEY" ] || { echo "更新签名私钥不存在：$SIGN_KEY" >&2; exit 1; }
 
-# Sparkle appcast 必须用「包内 SUPublicEDKey 对应的私钥」签名：即 sparkle_ed25519_seed，
-# 与 v2 清单签名种子（ed25519_seed）是两把不同的 key。
-# 2026-11-21 的 1.0.9 曾误用清单种子签 appcast，客户端报「此更新未正确签名，无法验证其真实性」。
-# 不要合并这两把 key；签名后会校验一次（见 ②b）。
-SPARKLE_KEY="${SPARKLE_KEY:-$HOME/.config/mote-updates/sparkle_ed25519_seed.b64}"
-[ -f "$SPARKLE_KEY" ] || { echo "Sparkle 签名私钥不存在：$SPARKLE_KEY" >&2; exit 1; }
+if [ "$MAC_UPDATE_MODE" = "sparkle" ]; then
+  # Sparkle appcast 必须用「包内 SUPublicEDKey 对应的私钥」签名：即 sparkle_ed25519_seed，
+  # 与 v2 清单签名种子（ed25519_seed）是两把不同的 key。不要合并这两把 key。
+  SPARKLE_KEY="${SPARKLE_KEY:-$HOME/.config/mote-updates/sparkle_ed25519_seed.b64}"
+  [ -f "$SPARKLE_KEY" ] || { echo "Sparkle 签名私钥不存在：$SPARKLE_KEY" >&2; exit 1; }
+fi
 
 CHANNEL="${CHANNEL:-stable}"
 case "$CHANNEL" in stable|beta) ;; *) echo "CHANNEL 必须是 stable/beta" >&2; exit 2 ;; esac
@@ -160,7 +180,8 @@ else
   echo "更新策略：灰度 ${ROLLOUT_PERCENT}% · 非强制"
 fi
 
-# ---- 定位 sign_update ----
+# ---- 定位 sign_update（仅旧壳 Sparkle 回滚）----
+if [ "$MAC_UPDATE_MODE" = "sparkle" ]; then
 find_sign_update() {
   if [ -n "${SPARKLE_BIN:-}" ] && [ -x "$SPARKLE_BIN/sign_update" ]; then
     echo "$SPARKLE_BIN/sign_update"; return
@@ -176,6 +197,7 @@ SIGN_UPDATE="$(find_sign_update || true)"
   echo "未找到 Sparkle 的 sign_update。设置 SPARKLE_BIN 指向 Sparkle 发行包的 bin 目录：" >&2
   echo "  SPARKLE_BIN=~/Downloads/Sparkle-2.10.1/bin $0" >&2
   exit 1; }
+fi
 
 DMG_BASENAME="$(basename "$DMG_PATH")"
 DMG_SIZE="$(stat -f %z "$DMG_PATH")"
@@ -183,10 +205,20 @@ DMG_SHA256="$(shasum -a 256 "$DMG_PATH" | awk '{print $1}')"
 # v2 安装包命名：<product>-<version>-<os>-<arch>-<type>.<ext>；本地产物名不变，远端按 v2 命名
 V2_DMG_NAME="mote-$VERSION-macos-arm64.dmg"
 DMG_URL="$CDN_DOMAIN/$PRODUCT_DIR/$V2_DMG_NAME"
+V2_ZIP_NAME="mote-$VERSION-macos-arm64.zip"
+if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
+  [ -f "$ZIP_PATH" ] || { echo "Fenestra app zip 不存在：$ZIP_PATH（可用 ZIP_PATH 指定）" >&2; exit 1; }
+  ZIP_SIZE="$(stat -f %z "$ZIP_PATH")"
+  ZIP_SHA256="$(shasum -a 256 "$ZIP_PATH" | awk '{print $1}')"
+  ZIP_URL="$CDN_DOMAIN/$PRODUCT_DIR/$V2_ZIP_NAME"
+fi
 APPCAST_KEY="$PRODUCT_DIR/updates/$CHANNEL/appcast.xml"
 APPCAST_URL="$CDN_DOMAIN/$APPCAST_KEY"
 MANIFEST_KEY="$PRODUCT_DIR/updates/$CHANNEL/manifest.json"
 MANIFEST_URL="$CDN_DOMAIN/$MANIFEST_KEY"
+ENVELOPE_LOCAL="$REPO_ROOT/dist/manifest.sig"
+ENVELOPE_KEY="$PRODUCT_DIR/updates/$CHANNEL/manifest.sig"
+ENVELOPE_URL="$CDN_DOMAIN/$ENVELOPE_KEY"
 PUB_DATE="$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')"
 PUB_ISO="$(LC_ALL=C date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
@@ -196,7 +228,14 @@ echo "远端名（v2）：$V2_DMG_NAME"
 echo "大小：     $DMG_SIZE 字节"
 echo "SHA256：   $DMG_SHA256"
 echo "下载地址： $DMG_URL"
-echo "appcast：  $APPCAST_URL"
+if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
+  echo "app zip：  $ZIP_PATH"
+  echo "ZIP 大小： $ZIP_SIZE 字节"
+  echo "ZIP SHA256：$ZIP_SHA256"
+  echo "ZIP URL：  $ZIP_URL"
+else
+  echo "appcast：  $APPCAST_URL"
+fi
 echo "manifest.json：$MANIFEST_URL"
 
 # ---- ① 门禁：DMG 必须已公证，否则更新装上去会被 Gatekeeper 拦 ----
@@ -208,17 +247,36 @@ trap cleanup EXIT
 hdiutil attach "$DMG_PATH" -mountpoint "$MOUNT" -nobrowse -readonly >/dev/null 2>&1
 APP_IN_DMG="$(find "$MOUNT" -maxdepth 2 -name "*.app" | head -1)"
 [ -n "$APP_IN_DMG" ] || { echo "DMG 内没有 .app" >&2; exit 1; }
-# Sparkle.framework 必须在 DMG 内 App 里，否则自动更新退化为浏览器下载
-# （2026-11-19 mote 1.0.4 即因此重发——CMakeLists.txt 检测到缺失只 WARNING 继续构建）
 SPARKLE_IN_DMG="$APP_IN_DMG/Contents/Frameworks/Sparkle.framework"
-if [ ! -d "$SPARKLE_IN_DMG" ]; then
-  echo "拒绝发布：DMG 内 App 缺少 Sparkle.framework！" >&2
-  echo "  自动更新将退化为打开浏览器下载（2026-11-19 mote 1.0.4 即因此重发）" >&2
-  exit 1
+if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
+  if [ -e "$SPARKLE_IN_DMG" ]; then
+    echo "拒绝发布：Fenestra App 仍携带 Sparkle.framework" >&2; exit 1
+  fi
+  if /usr/libexec/PlistBuddy -c 'Print :SUFeedURL' "$APP_IN_DMG/Contents/Info.plist" >/dev/null 2>&1 \
+     || /usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$APP_IN_DMG/Contents/Info.plist" >/dev/null 2>&1; then
+    echo "拒绝发布：Fenestra Info.plist 仍含 SUFeedURL/SUPublicEDKey" >&2; exit 1
+  fi
+  APP_EXE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' \
+    "$APP_IN_DMG/Contents/Info.plist" 2>/dev/null || echo MoteFenestra)"
+  APP_EXE="$APP_IN_DMG/Contents/MacOS/$APP_EXE_NAME"
+  [ -x "$APP_EXE" ] || { echo "拒绝发布：$APP_EXE 不存在" >&2; exit 1; }
+  python3 - "$APP_EXE" "$MANIFEST_URL" <<'PY' || {
+import sys
+exe, url = sys.argv[1:]
+with open(exe, "rb") as f:
+    if url.encode("utf-8") not in f.read():
+        raise SystemExit(1)
+PY
+    echo "拒绝发布：Fenestra 可执行文件未包含 $MANIFEST_URL" >&2; exit 1; }
+else
+  # 仅旧 Mote 壳回滚：Sparkle.framework 缺失会使自动更新退化为浏览器下载。
+  if [ ! -d "$SPARKLE_IN_DMG" ]; then
+    echo "拒绝发布：旧壳 DMG 内 App 缺少 Sparkle.framework" >&2; exit 1
+  fi
 fi
 APP_IN_DMG_SIZE_KB=$(du -sk "$APP_IN_DMG" | awk '{print $1}')
 if [ "$APP_IN_DMG_SIZE_KB" -lt 1024 ]; then
-  echo "拒绝发布：DMG 内 App 体积过小（${APP_IN_DMG_SIZE_KB} KB，含 Sparkle.framework 应 > 1024 KB）" >&2
+  echo "拒绝发布：DMG 内 App 体积过小（${APP_IN_DMG_SIZE_KB} KB）" >&2
   exit 1
 fi
 SPCTL_OUT="$(spctl --assess --type execute -vv "$APP_IN_DMG" 2>&1 || true)"
@@ -228,22 +286,22 @@ echo "$SPCTL_OUT" | grep -q "Notarized Developer ID" || {
 PLIST_VER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
   "$APP_IN_DMG/Contents/Info.plist" 2>/dev/null || true)"
 [ "$PLIST_VER" = "$VERSION" ] || echo "  警告：DMG 内版本 $PLIST_VER ≠ VERSION $VERSION"
-# 校验 DMG 内 App 与 Info.plist 承诺的公钥一致
-PLIST_PUB="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' \
-  "$APP_IN_DMG/Contents/Info.plist" 2>/dev/null || true)"
-[ -n "$PLIST_PUB" ] || { echo "拒绝发布：DMG 内 App 缺少 SUPublicEDKey" >&2; exit 1; }
-# feed 地址写死在包内，发错就永远检查不到更新（旧包曾指向已下线的 /mote/appcast.xml）。
-PLIST_FEED="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' \
-  "$APP_IN_DMG/Contents/Info.plist" 2>/dev/null || true)"
-[ "$PLIST_FEED" = "$APPCAST_URL" ] || {
-  echo "拒绝发布：DMG 内 SUFeedURL（${PLIST_FEED:-空}）与发布地址 $APPCAST_URL 不一致" >&2
-  echo "  --skip-build 复用旧产物时尤其容易出现；请完整重建后再发布。" >&2
-  exit 1; }
-echo "  SUFeedURL 与发布地址一致：$PLIST_FEED"
+if [ "$MAC_UPDATE_MODE" = "sparkle" ]; then
+  PLIST_PUB="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' \
+    "$APP_IN_DMG/Contents/Info.plist" 2>/dev/null || true)"
+  [ -n "$PLIST_PUB" ] || { echo "拒绝发布：DMG 内 App 缺少 SUPublicEDKey" >&2; exit 1; }
+  PLIST_FEED="$(/usr/libexec/PlistBuddy -c 'Print :SUFeedURL' \
+    "$APP_IN_DMG/Contents/Info.plist" 2>/dev/null || true)"
+  [ "$PLIST_FEED" = "$APPCAST_URL" ] || {
+    echo "拒绝发布：DMG 内 SUFeedURL（${PLIST_FEED:-空}）与发布地址 $APPCAST_URL 不一致" >&2
+    exit 1; }
+  echo "  SUFeedURL 与发布地址一致：$PLIST_FEED"
+fi
 cleanup
 trap - EXIT
 
-# ---- ② EdDSA 签名 ----
+if [ "$MAC_UPDATE_MODE" = "sparkle" ]; then
+# ---- ② EdDSA 签名（仅 legacy Sparkle）----
 echo ""
 echo "===== ② EdDSA 签名"
 SIG_ATTRS="$("$SIGN_UPDATE" -f "$SPARKLE_KEY" "$DMG_PATH")"
@@ -307,6 +365,7 @@ cat > "$APPCAST_LOCAL" <<EOF
 </rss>
 EOF
 echo "  已生成：$APPCAST_LOCAL"
+fi
 
 # ---- ④ 生成 manifest.json（统一 Schema v2，Ed25519 签名）----
 echo ""
@@ -333,6 +392,9 @@ MANIFEST_ARGS=(
   --key "$SIGN_KEY"
   --out "$MANIFEST_LOCAL"
 )
+if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
+  MANIFEST_ARGS+=(--artifact "zip=$ZIP_PATH")
+fi
 [ -n "$NOTES_URL" ] && MANIFEST_ARGS+=(--notes-url "$NOTES_URL")
 MANIFEST_ARGS+=(--rollout "$ROLLOUT_PERCENT")
 if [ "$MANDATORY_ON" = "1" ]; then
@@ -345,6 +407,11 @@ python3 "$REPO_ROOT/tools/release/manifest_v2.py" "${MANIFEST_ARGS[@]}"
 echo "  已生成：$MANIFEST_LOCAL"
 [ -n "$NOTES_URL" ] && echo "  notes_url: $NOTES_URL" || echo "  notes_url: (未设置)"
 PUB_HEX="$(python3 "$REPO_ROOT/tools/release/manifest_v2.py" pubkey --key "$SIGN_KEY" | sed 's/.*：//')"
+
+# Mote 双格式：旧客户端继续读 manifest.json；新客户端优先读 manifest.sig。
+# payload 与旧 v2 canonical bytes 完全一致，因此复用同一签名，无需再次签名。
+python3 "$REPO_ROOT/tools/release/manifest_envelope.py" generate \
+  --manifest "$MANIFEST_LOCAL" --out "$ENVELOPE_LOCAL" --key "$SIGN_KEY"
 
 # ---- ⑤ 上传 OSS ----
 oss_upload() {
@@ -367,8 +434,12 @@ GUARD_ARGS=(
   --product "$PRODUCT_DIR" --kind mac --channel "$CHANNEL"
   --file "$DMG_PATH" --name "$V2_DMG_NAME"
   --manifest "$MANIFEST_LOCAL" --pub-hex "$PUB_HEX"
+  --mac-update "$MAC_UPDATE_MODE"
 # 注：guard.py 已移除 --schema 参数（argparse 无此选项），强制 v2
 )
+if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
+  GUARD_ARGS+=(--zip "$ZIP_PATH" --zip-name "$V2_ZIP_NAME")
+fi
 [ "$SKIP_UPLOAD" = "true" ] && GUARD_ARGS+=(--offline)
 echo ""
 echo "===== ④b 发布门禁"
@@ -390,13 +461,20 @@ else
   [ -x "$OSS_PY" ] || { echo "缺少 oss2 环境：$OSS_PY" >&2; exit 1; }
   oss_upload "$DMG_PATH" "$PRODUCT_DIR/$V2_DMG_NAME" \
     "public, max-age=31536000, immutable" "application/octet-stream"
-  oss_upload "$APPCAST_LOCAL" "$APPCAST_KEY" \
-    "no-cache, max-age=60" "application/rss+xml"
+  if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
+    oss_upload "$ZIP_PATH" "$PRODUCT_DIR/$V2_ZIP_NAME" \
+      "public, max-age=31536000, immutable" "application/zip"
+  else
+    oss_upload "$APPCAST_LOCAL" "$APPCAST_KEY" \
+      "no-cache, max-age=60" "application/rss+xml"
+  fi
   if [ -n "$NOTES_FILE" ]; then
     oss_upload "$NOTES_FILE" "$PRODUCT_DIR/release-notes-$VERSION.html" \
       "public, max-age=3600" "text/html; charset=utf-8"
   fi
   oss_upload "$MANIFEST_LOCAL" "$MANIFEST_KEY" \
+    "no-cache, max-age=60" "application/json"
+  oss_upload "$ENVELOPE_LOCAL" "$ENVELOPE_KEY" \
     "no-cache, max-age=60" "application/json"
 fi
 
@@ -404,26 +482,66 @@ fi
 echo ""
 echo "===== ⑥ 线上校验"
 if [ "$SKIP_UPLOAD" = "true" ]; then
-  echo "  （跳过）本地 appcast：$APPCAST_LOCAL"
+  if [ "$MAC_UPDATE_MODE" = "sparkle" ]; then
+    echo "  （跳过）本地 appcast：$APPCAST_LOCAL"
+  else
+    echo "  （跳过）本地 app zip：$ZIP_PATH"
+  fi
   echo "  （跳过）本地清单：$MANIFEST_LOCAL"
+  echo "  （跳过）本地信封：$ENVELOPE_LOCAL"
+  python3 "$REPO_ROOT/tools/release/manifest_envelope.py" verify \
+    --envelope "$ENVELOPE_LOCAL" --manifest "$MANIFEST_LOCAL" --key "$SIGN_KEY"
 else
-  CODE="$(curl -s -o /tmp/mote-appcast-check.xml -w '%{http_code}' "$APPCAST_URL")"
-  echo "  GET $APPCAST_URL → HTTP $CODE"
-  [ "$CODE" = "200" ] && grep -q "edSignature" /tmp/mote-appcast-check.xml \
-    && echo "  ✓ 线上 appcast 含 edSignature" \
-    || echo "  ✗ 线上 appcast 异常，请检查上传结果（OSS 直连无 CDN，源站即时生效）"
-  rm -f /tmp/mote-appcast-check.xml
+  if [ "$MAC_UPDATE_MODE" = "sparkle" ]; then
+    CODE="$(curl -s -o /tmp/mote-appcast-check.xml -w '%{http_code}' "$APPCAST_URL")"
+    echo "  GET $APPCAST_URL → HTTP $CODE"
+    [ "$CODE" = "200" ] && grep -q "edSignature" /tmp/mote-appcast-check.xml \
+      && echo "  ✓ 线上 appcast 含 edSignature" \
+      || echo "  ✗ 线上 appcast 异常，请检查上传结果（OSS 直连无 CDN，源站即时生效）"
+    rm -f /tmp/mote-appcast-check.xml
+  else
+    CODE="$(curl -sI -o /dev/null -w '%{http_code}' "$ZIP_URL")"
+    echo "  HEAD $ZIP_URL → HTTP $CODE"
+    [ "$CODE" = "200" ] \
+      || echo "  ✗ 线上 app zip 不可访问（清单已发布，需立即修复或回滚清单）"
+  fi
 
   CODE="$(curl -s -o /tmp/mote-manifest-check.json -w '%{http_code}' "$MANIFEST_URL")"
   echo "  GET $MANIFEST_URL → HTTP $CODE"
-  if [ "$CODE" = "200" ] \
-    && grep -q "\"version\":[[:space:]]*\"$VERSION\"" /tmp/mote-manifest-check.json \
-    && grep -q "\"sha256\":[[:space:]]*\"$DMG_SHA256\"" /tmp/mote-manifest-check.json; then
-    echo "  ✓ 线上 manifest.json 版本与 SHA256 均与产物一致"
+  MANIFEST_HASH_OK=true
+  grep -q "\"version\":[[:space:]]*\"$VERSION\"" /tmp/mote-manifest-check.json || MANIFEST_HASH_OK=false
+  grep -q "\"sha256\":[[:space:]]*\"$DMG_SHA256\"" /tmp/mote-manifest-check.json || MANIFEST_HASH_OK=false
+  if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
+    grep -q "\"sha256\":[[:space:]]*\"$ZIP_SHA256\"" /tmp/mote-manifest-check.json || MANIFEST_HASH_OK=false
+  fi
+  if [ "$CODE" = "200" ] && [ "$MANIFEST_HASH_OK" = "true" ]; then
+    echo "  ✓ 线上 manifest.json 版本与全部已发布产物 SHA256 一致"
   else
     echo "  ✗ 线上 manifest.json 异常，请检查上传结果（OSS 直连无 CDN，源站即时生效）"
   fi
   rm -f /tmp/mote-manifest-check.json
+
+  CODE="$(curl -s -o /tmp/mote-manifest-check.sig -w '%{http_code}' "$ENVELOPE_URL")"
+  echo "  GET $ENVELOPE_URL → HTTP $CODE"
+  if [ "$CODE" != "200" ]; then
+    echo "  ✗ 线上 manifest.sig 不可访问；发布判失败，请按回滚 Runbook 立即补齐双清单" >&2
+    rm -f /tmp/mote-manifest-check.sig /tmp/mote-manifest-check.json
+    exit 1
+  fi
+  if ! curl -fsS "$MANIFEST_URL" -o /tmp/mote-manifest-check.json; then
+    echo "  ✗ 无法重新下载线上 manifest.json，不能完成双格式一致性校验" >&2
+    rm -f /tmp/mote-manifest-check.sig /tmp/mote-manifest-check.json
+    exit 1
+  fi
+  if ! python3 "$REPO_ROOT/tools/release/manifest_envelope.py" verify \
+      --envelope /tmp/mote-manifest-check.sig \
+      --manifest /tmp/mote-manifest-check.json --key "$SIGN_KEY"; then
+    echo "  ✗ 线上 manifest.sig 签名或双格式一致性异常；发布判失败，请按回滚 Runbook 修复" >&2
+    rm -f /tmp/mote-manifest-check.sig /tmp/mote-manifest-check.json
+    exit 1
+  fi
+  echo "  ✓ 线上 manifest.sig 签名及与 manifest.json 的一致性通过"
+  rm -f /tmp/mote-manifest-check.sig /tmp/mote-manifest-check.json
 
   if [ -n "$NOTES_URL" ]; then
     CODE="$(curl -s -o /dev/null -w '%{http_code}' -I "$NOTES_URL")"
@@ -474,5 +592,10 @@ GIT_HASH="$(git rev-parse --short HEAD 2>/dev/null || echo "unknown")"
 echo "commit：    $GIT_HASH"
 echo "DMG：       $DMG_URL"
 echo "SHA256：    $DMG_SHA256"
-echo "appcast：   $APPCAST_URL"
+if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
+  echo "app zip：   $ZIP_URL"
+  echo "ZIP SHA256：$ZIP_SHA256"
+else
+  echo "appcast：   $APPCAST_URL"
+fi
 echo "manifest.json：$MANIFEST_URL"

@@ -199,6 +199,8 @@ static void testUpdate()
                            "notes_url":"https://dl.xiaotu.online/mote/release-notes-1.0.1.html",
                            "artifacts":{"dmg":{"url":"https://dl.xiaotu.online/mote/mote-1.0.1-macos-arm64.dmg",
                                                "size":1794986,"sha256":"abc"},
+                                        "zip":{"url":"https://dl.xiaotu.online/mote/mote-1.0.1-macos-arm64.zip",
+                                               "size":1790000,"sha256":"zip-sha"},
                                         "future":{"url":"https://dl.xiaotu.online/mote/ignored"}}},
                   "windows":{"version":"1.0.2","build":202611180530,"min_os":"10.0",
                              "artifacts":{"setup":{"url":"https://dl.xiaotu.online/mote/mote-1.0.2-win64-setup.exe",
@@ -214,6 +216,10 @@ static void testUpdate()
              std::string("https://dl.xiaotu.online/mote/mote-1.0.1-macos-arm64.dmg"));
     CHECK_EQ(manifest.dmg.size, 1794986LL);
     CHECK_EQ(manifest.dmg.sha256, std::string("abc"));
+    CHECK_EQ(manifest.macos_zip.url,
+             std::string("https://dl.xiaotu.online/mote/mote-1.0.1-macos-arm64.zip"));
+    CHECK_EQ(manifest.macos_zip.size, 1790000LL);
+    CHECK_EQ(manifest.macos_zip.sha256, std::string("zip-sha"));
     CHECK(manifest.setup.url.empty());
     CHECK(manifest.portable.url.empty());
 
@@ -234,6 +240,8 @@ static void testUpdate()
     CHECK_EQ(manifest.portable.size, 702247LL);
     CHECK_EQ(manifest.setup.sha256, std::string("setup-sha"));
     CHECK(manifest.dmg.url.empty());
+    // 只取自己的平台段：macOS 段的 notes_url 不得泄漏到 Windows 结果
+    CHECK(manifest.notes_url.empty());
 
     // 清单里没有自己的平台段：明确报错
     CHECK(!mote::parseUpdateManifest(
@@ -257,7 +265,7 @@ static void testUpdate()
     CHECK(!mote::parseUpdateManifest(
         R"({"platforms":{"macos":{"version":"1.0.0","artifacts":{}}}})",
         UpdatePlatform::Macos, manifest, &error));
-    CHECK_EQ(error, std::string("更新清单缺少 dmg 产物"));
+    CHECK_EQ(error, std::string("更新清单至少需要 dmg 或 zip 产物"));
     CHECK(!mote::parseUpdateManifest(
         R"({"platforms":{"windows":{"version":"1.0.0","artifacts":{"dmg":{"url":"https://x"}}}}})",
         UpdatePlatform::Windows, manifest, &error));
@@ -295,6 +303,20 @@ static void testUpdate()
           == UpdateDecision::UpToDate);
     CHECK(mote::decideUpdate(macAvailable, UpdatePlatform::Macos, "1.0.0", "13.6", 0)
           == UpdateDecision::UnsupportedSystem);
+
+    // Fenestra 只接受 app zip；只有 dmg 的旧清单不能触发其自动安装。
+    CHECK(mote::decideUpdate(macAvailable, UpdatePlatform::Macos, "1.0.0", "14.0", 0, {}, true)
+          == UpdateDecision::Invalid);
+    UpdateManifest zipOnly;
+    CHECK(mote::parseUpdateManifest(
+        R"json({"platforms":{"macos":{"version":"1.0.1",
+                 "artifacts":{"zip":{"url":"https://x/a.zip"}}}}})json",
+        UpdatePlatform::Macos, zipOnly, nullptr));
+    CHECK(mote::decideUpdate(zipOnly, UpdatePlatform::Macos, "1.0.0", "14.0", 0)
+          == UpdateDecision::Invalid);
+    CHECK(mote::decideUpdate(zipOnly, UpdatePlatform::Macos, "1.0.0", "14.0", 0, {}, true)
+          == UpdateDecision::Available);
+
     // 同版本重发：远端 build 更大才提示（与另两仓共用向量表）
     UpdateManifest macBuild;
     CHECK(mote::parseUpdateManifest(
@@ -342,6 +364,7 @@ static void testUpdate()
     CHECK(mote::parseUpdateManifest(
         R"json({"platforms":{"macos":{"version":"1.0.1","artifacts":{"dmg":{"url":"https://x/a.dmg"}}}}})json",
         UpdatePlatform::Macos, macAnyOs, nullptr));
+    CHECK(macAnyOs.notes_url.empty()); // 可选字段缺席：保持空串，不影响判定
     CHECK(mote::decideUpdate(macAnyOs, UpdatePlatform::Macos, "1.0.0", "10.15", 0)
           == UpdateDecision::Available);
 
@@ -349,8 +372,10 @@ static void testUpdate()
     UpdateManifest winAvailable;
     CHECK(mote::parseUpdateManifest(
         R"json({"platforms":{"windows":{"version":"1.0.2","build":202611180530,
+                 "notes_url":"https://x/notes-1.0.2.html",
                  "artifacts":{"portable":{"url":"https://x/a.zip"}}}}})json",
         UpdatePlatform::Windows, winAvailable, nullptr));
+    CHECK_EQ(winAvailable.notes_url, std::string("https://x/notes-1.0.2.html"));
     CHECK(mote::decideUpdate(winAvailable, UpdatePlatform::Windows, "1.0.1", "10.0", 202611180000)
           == UpdateDecision::Available);
     CHECK(mote::decideUpdate(winAvailable, UpdatePlatform::Windows, "1.0.2", "10.0", 202611180529)
@@ -381,6 +406,9 @@ static void testUpdate()
     CHECK(!mote::rolloutAllows(100, -1)); // 无 install_id 的桶不放行
     CHECK(mote::rolloutAllows(150, 99));  // 越界按 100 截断
     CHECK(!mote::rolloutAllows(-1, 0));
+    CHECK(!mote::rolloutAllows(0, 0));    // 0%：任何桶都不放行
+    CHECK(mote::rolloutAllows(100, 0));   // 100%：所有桶放行
+    CHECK(mote::rolloutAllows(100, 99));
 
     // 灰度清单：解析 rollout_percent / mandatory
     UpdateManifest rolloutManifest;
@@ -397,6 +425,13 @@ static void testUpdate()
           == UpdateDecision::Available);
     CHECK(mote::decideUpdate(rolloutManifest, UpdatePlatform::Windows, "1.0.1", "10.0",
                              202611180000, "mote-other-install")
+          == UpdateDecision::RolloutHold);
+    // 分桶只用清单里的远端 build；本机构建号变化不改变命中结果
+    CHECK(mote::decideUpdate(rolloutManifest, UpdatePlatform::Windows, "1.0.1", "10.0",
+                             202611180001, "mote-test-install")
+          == UpdateDecision::Available);
+    CHECK(mote::decideUpdate(rolloutManifest, UpdatePlatform::Windows, "1.0.1", "10.0",
+                             202611180001, "mote-other-install")
           == UpdateDecision::RolloutHold);
     // 未提供 install_id：跳过灰度，保持旧行为
     CHECK(mote::decideUpdate(rolloutManifest, UpdatePlatform::Windows, "1.0.1", "10.0",
@@ -611,6 +646,21 @@ static const char kSignedManifest[] = R"manifest({
   "updated_at": "2026-11-18T07:00:58Z"
 })manifest";
 
+// 第二把密钥（模拟 SPARKLE_KEY / appcast 签名密钥）签出的同一版清单。
+// 用途：锁死「清单密钥与 Sparkle 密钥不可互换」——用错公钥必须验签失败，
+// 不能因为两份清单字段相似就误放行。种子 = 32 字节 0x42，仅测试使用。
+static const unsigned char kSecondPublicKey[32] = {
+    0x21, 0x52, 0xf8, 0xd1, 0x9b, 0x79, 0x1d, 0x24, 0x45, 0x32, 0x42, 0xe1,
+    0x5f, 0x2e, 0xab, 0x6c, 0xb7, 0xcf, 0xfa, 0x7b, 0x6a, 0x5e, 0xd3, 0x00,
+    0x97, 0x96, 0x0e, 0x06, 0x98, 0x81, 0xdb, 0x12,
+};
+
+static const char kSecondSignedManifest[] = R"manifest({"manifest_version":2,"product":"mote","channel":"stable","key_id":"sparkle-test","updated_at":"2026-11-18T04:48:54Z","platforms":{"macos":{"version":"1.0.1","build":0,"min_os":"14.0","artifacts":{"dmg":{"url":"https://example.test/mote.dmg","size":14,"sha256":"abc"}}}},"signature":"ejXfgoGkkNoNjAlNYBPrZqZlu3bR7gdphf+9GVIjGZx27iCwRFf6g3lkQkCkyDsXMqbY6490wIJJzzrP24krCg=="})manifest";
+
+// Sparkle 2 的 SUPublicEDKey（native/CMakeLists.txt 的 MOTE_SPARKLE_PUBKEY 默认值）。
+static const char kSparklePublicKeyBase64[] =
+    "HgCDvW0MQ32HFguQ/jW5fVtQh74lBsXMsyfo0sRLH1Y=";
+
 static void testVerifySignature()
 {
     std::string error;
@@ -624,6 +674,16 @@ static void testVerifySignature()
     // 签名验证通过（craft 向量 + manifest_v2.py 产出的两平台清单）
     CHECK(mote::verifyUpdateManifestSignature(kCraftedManifest, kTestPublicKey, &error));
     CHECK(mote::verifyUpdateManifestSignature(kSignedManifest, kTestPublicKey, &error));
+
+    // 双密钥：第二把密钥签的清单只能用第二把公钥验过；两把密钥不可互换
+    CHECK(mote::verifyUpdateManifestSignature(kSecondSignedManifest, kSecondPublicKey, &error));
+    CHECK(!mote::verifyUpdateManifestSignature(kSecondSignedManifest, kTestPublicKey, &error));
+    CHECK(!mote::verifyUpdateManifestSignature(kSignedManifest, kSecondPublicKey, &error));
+
+    // 生产清单密钥与 Sparkle SUPublicEDKey 是两把独立密钥（字节不同、均为 32 字节）
+    const std::vector<std::uint8_t> sparkleKey = mote::base64Decode(kSparklePublicKeyBase64);
+    CHECK_EQ(sparkleKey.size(), static_cast<size_t>(32));
+    CHECK(std::memcmp(sparkleKey.data(), mote::kUpdateManifestPublicKey, 32) != 0);
 
     // 篡改清单任一值都失败
     std::string tampered = kSignedManifest;
@@ -654,6 +714,86 @@ static void testVerifySignature()
     // 生产 trust anchor 是 32 字节（Ed25519 公钥固定长度，编译期约束）
     static_assert(sizeof(mote::kUpdateManifestPublicKey) == 32,
                   "kUpdateManifestPublicKey must be 32 bytes");
+}
+
+static std::string readTestTextFile(const char *path)
+{
+    std::ifstream in(path, std::ios::binary);
+    if (!in.good())
+        return {};
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+static void testSignedEnvelope()
+{
+#ifdef MOTE_ENVELOPE_VECTORS
+    const std::string vectorText = readTestTextFile(MOTE_ENVELOPE_VECTORS);
+    CHECK(!vectorText.empty());
+    mote::JsonValue vectors;
+    CHECK(mote::parseJson(vectorText, vectors));
+    const JsonValue *envelope = vectors.find("envelope");
+    const JsonValue *payload = vectors.find("payload");
+    CHECK(envelope && payload);
+    if (!envelope || !payload)
+        return;
+    const JsonValue *payloadB64 = envelope->find("payload");
+    const JsonValue *signatureB64 = envelope->find("signature");
+    const JsonValue *keyId = envelope->find("key_id");
+    CHECK(payloadB64 && signatureB64 && keyId);
+    if (!payloadB64 || !signatureB64 || !keyId)
+        return;
+
+    auto makeEnvelope = [](const std::string &p, const std::string &s,
+                           const std::string &k) {
+        return "{\"payload\":" + mote::quoteJson(p)
+            + ",\"signature\":" + mote::quoteJson(s)
+            + ",\"key_id\":" + mote::quoteJson(k) + "}";
+    };
+    const std::string envelopeText = makeEnvelope(
+        payloadB64->asString(), signatureB64->asString(), keyId->asString());
+    std::string error;
+    mote::VerifiedUpdateManifest verified;
+    CHECK(mote::verifyAndExtractUpdateManifest(envelopeText, kTestPublicKey, &verified, &error));
+    CHECK(error.empty());
+    CHECK(verified.format == mote::UpdateManifestFormat::SignedEnvelope);
+    CHECK_EQ(verified.payload, payload->asString());
+    CHECK(verified.payload.find("\"signature\"") == std::string::npos);
+
+    // 旧 v2 仍输出同一份 canonical payload，且格式标记不变。
+    mote::VerifiedUpdateManifest oldVerified;
+    CHECK(mote::verifyAndExtractUpdateManifest(kSignedManifest, kTestPublicKey,
+                                               &oldVerified, &error));
+    CHECK(oldVerified.format == mote::UpdateManifestFormat::V2Json);
+    std::string expectedCanonical;
+    CHECK(mote::canonicalUpdateManifestBytes(kSignedManifest, &expectedCanonical, &error));
+    CHECK_EQ(oldVerified.payload, expectedCanonical);
+
+    const std::string wrongPayload = [&] {
+        std::string value = payloadB64->asString();
+        value[0] = value[0] == 'A' ? 'B' : 'A';
+        return value;
+    }();
+    CHECK(!mote::verifyAndExtractUpdateManifest(
+        makeEnvelope(wrongPayload, signatureB64->asString(), keyId->asString()),
+        kTestPublicKey, &verified, &error));
+    CHECK(!mote::verifyAndExtractUpdateManifest(envelopeText, kTestPublicKey, &verified,
+                                                 &error, "another-key"));
+    CHECK(error.find("key_id") != std::string::npos);
+    CHECK(!mote::verifyAndExtractUpdateManifest(
+        makeEnvelope(payloadB64->asString(), "AAAA", keyId->asString()),
+        kTestPublicKey, &verified, &error));
+    CHECK(!mote::verifyAndExtractUpdateManifest(
+        makeEnvelope("!!!=", signatureB64->asString(), keyId->asString()),
+        kTestPublicKey, &verified, &error));
+    CHECK(!mote::verifyAndExtractUpdateManifest(
+        R"({"signature":"AAAA","key_id":"2026-11"})", kTestPublicKey, &verified, &error));
+    CHECK(!mote::verifyAndExtractUpdateManifest("junk", kTestPublicKey, &verified, &error));
+
+    unsigned char wrongKey[32];
+    std::memcpy(wrongKey, kTestPublicKey, sizeof(wrongKey));
+    wrongKey[0] ^= 1;
+    CHECK(!mote::verifyAndExtractUpdateManifest(envelopeText, wrongKey, &verified, &error));
+#endif
 }
 
 static void testBase64()
@@ -1240,10 +1380,12 @@ namespace {
 struct FakeFetcher : mote::ManifestFetcher {
     std::vector<std::string> urls;
     mote::ManifestFetcher::Callback pending;
+    std::vector<mote::ManifestFetcher::Callback> callbacks;
     void asyncGet(const std::string &url, Callback done) override
     {
         urls.push_back(url);
-        pending = std::move(done);
+        pending = done;
+        callbacks.push_back(std::move(done));
     }
     void respond(int status, const std::string &body, const std::string &error = std::string())
     {
@@ -1337,10 +1479,18 @@ mote::UpdateEngine makeEngine(FakeFetcher &fetcher, FakeStore &store, FakeUi &ui
                               FakeInstaller &installer, bool verifyOk = true)
 {
     auto config = engineConfig();
-    config.verifier = [verifyOk](const std::string &, std::string *error) {
-        if (!verifyOk && error)
-            *error = "signature mismatch";
-        return verifyOk;
+    config.verifier = [verifyOk](const std::string &text,
+                                 mote::VerifiedUpdateManifest *verified,
+                                 std::string *error) {
+        if (!verifyOk) {
+            if (error)
+                *error = "signature mismatch";
+            return false;
+        }
+        // 测试 body 本身就是未签名的 v2 业务 JSON；模拟已验证 payload。
+        verified->format = mote::UpdateManifestFormat::V2Json;
+        verified->payload = text;
+        return true;
     };
     return mote::UpdateEngine(std::move(config), fetcher, store, ui, installer, nullptr);
 }
@@ -1364,17 +1514,21 @@ static void testUpdateEngine()
         CHECK(!store.getString(mote::update_keys::kLastCheckAt).empty());
     }
 
-    // 2) 网络失败：交互提示原因；非交互静默
+    // 2) 网络失败：信封先失败并回退；旧清单也失败后，交互提示、非交互静默
     {
         FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
         auto engine = makeEngine(fetcher, store, ui, installer);
         engine.checkNow(std::time(nullptr));
+        fetcher.respond(0, "", "信封无法连接");
+        CHECK(engine.isChecking());
+        CHECK_EQ(fetcher.urls.size(), static_cast<size_t>(2));
         fetcher.respond(0, "", "无法连接更新服务器");
         CHECK_EQ(ui.alerts.size(), static_cast<size_t>(1));
         CHECK_EQ(ui.alerts[0].second, std::string("无法连接更新服务器"));
         store.values.clear();
         ui.alerts.clear();
         engine.tick(std::time(nullptr));
+        fetcher.respond(500, "");
         fetcher.respond(500, "");
         CHECK_EQ(ui.alerts.size(), static_cast<size_t>(0));
     }
@@ -1489,6 +1643,17 @@ static void testUpdateEngine()
         CHECK(spec.allow_later && !spec.force);
     }
 
+    // 7b) notes_url 缺席：PromptSpec 保持空串，UI 不构造死链
+    {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        auto engine = makeEngine(fetcher, store, ui, installer);
+        engine.checkNow(std::time(nullptr));
+        fetcher.respond(200,
+            R"({"platforms":{"macos":{"version":"9.9.9","artifacts":{"dmg":{"url":"https://example.test/a.dmg","size":1}}}}})");
+        CHECK_EQ(ui.prompts.size(), static_cast<size_t>(1));
+        CHECK(ui.prompts[0].notes_url.empty());
+    }
+
     // 8) preflight 拦截（如 mac Translocation）：只提示，不弹更新框、不记跳过
     {
         FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
@@ -1531,6 +1696,186 @@ static void testUpdateEngine()
         CHECK(mote::UpdateEngine::formatSize(-5).empty());
         CHECK_EQ(mote::UpdateEngine::formatSize(2048), std::string("2 KB"));
         CHECK_EQ(mote::UpdateEngine::formatSize(3670016), std::string("3.5 MB"));
+    }
+}
+
+static std::string loadSignedEnvelopeVector()
+{
+#ifdef MOTE_ENVELOPE_VECTORS
+    const std::string vectorText = readTestTextFile(MOTE_ENVELOPE_VECTORS);
+    mote::JsonValue vectors;
+    if (vectorText.empty() || !mote::parseJson(vectorText, vectors))
+        return {};
+    const mote::JsonValue *envelope = vectors.find("envelope");
+    if (!envelope)
+        return {};
+    const mote::JsonValue *payload = envelope->find("payload");
+    const mote::JsonValue *signature = envelope->find("signature");
+    const mote::JsonValue *keyId = envelope->find("key_id");
+    if (!payload || !signature || !keyId)
+        return {};
+    return "{\"payload\":" + mote::quoteJson(payload->asString())
+        + ",\"signature\":" + mote::quoteJson(signature->asString())
+        + ",\"key_id\":" + mote::quoteJson(keyId->asString()) + "}";
+#else
+    return {};
+#endif
+}
+
+static void testUpdateEnvelopeFallback()
+{
+    const std::string envelopeUrl = "https://example.test/manifest.sig";
+    const std::string legacyUrl = "https://example.test/manifest.json";
+    const std::string good = makeManifest("1.0.25");
+
+    // 传输/HTTP/空 body 失败：各回退一次，旧清单成功后正常判定。
+    struct TransportCase { int status; std::string body; std::string error; };
+    const std::vector<TransportCase> cases = {
+        {0, "", "timeout"}, {500, "", ""}, {404, "", ""}, {200, "", ""},
+    };
+    for (const auto &c : cases) {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        auto engine = makeEngine(fetcher, store, ui, installer);
+        int completions = 0;
+        engine.set_completion([&] { ++completions; });
+        engine.checkNow(1000);
+        CHECK_EQ(fetcher.urls.size(), std::size_t(1));
+        CHECK_EQ(fetcher.urls[0], envelopeUrl);
+        fetcher.respond(c.status, c.body, c.error);
+        CHECK(engine.isChecking());
+        CHECK_EQ(fetcher.urls.size(), std::size_t(2));
+        CHECK_EQ(fetcher.urls[1], legacyUrl);
+        fetcher.respond(200, good);
+        CHECK(!engine.isChecking());
+        CHECK_EQ(completions, 1);
+        CHECK(store.getString(mote::update_keys::kLastCheckAt) != "");
+        // 旧清单响应原样交给安装器（这里无更新，仅验证没有额外请求）。
+        CHECK_EQ(fetcher.urls.size(), std::size_t(2));
+    }
+
+    // 信封 HTTP 200 非空内容失败：验签失败、JSON 失败、payload 失败都不回退。
+    {
+        const std::vector<std::string> badBodies = {
+            "not json",
+            "{\"payload\":\"!!!=\",\"signature\":\"AAAA\",\"key_id\":\"k\"}",
+            "{\"payload\":\"e30=\",\"signature\":\"AAAA\",\"key_id\":\"k\"}",
+        };
+        for (const auto &bad : badBodies) {
+            FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+            auto engine = makeEngine(fetcher, store, ui, installer);
+            engine.checkNow(1000);
+            fetcher.respond(200, bad);
+            CHECK(!engine.isChecking());
+            CHECK_EQ(fetcher.urls.size(), std::size_t(1));
+            CHECK_EQ(ui.alerts.size(), std::size_t(1));
+        }
+    }
+
+    // 信封成功：不请求旧地址；原始信封文本传给 installer，payload 用于解析。
+    {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        mote::UpdateEngineConfig config = engineConfig();
+        config.current_version = "1.0.0";
+        std::vector<std::string> seenPayloads;
+        config.verifier = [&](const std::string &text, mote::VerifiedUpdateManifest *verified,
+                             std::string *) {
+            verified->format = mote::UpdateManifestFormat::SignedEnvelope;
+            verified->payload = makeManifest("9.9.9");
+            seenPayloads.push_back(text);
+            return true;
+        };
+        mote::UpdateEngine engine(std::move(config), fetcher, store, ui, installer, nullptr);
+        ui.nextChoice = mote::UpdateUi::Choice::Install;
+        engine.checkNow(1000);
+        const std::string envelope = "{\"payload\":\"e30=\",\"signature\":\"c2ln\"}";
+        fetcher.respond(200, envelope);
+        CHECK_EQ(fetcher.urls.size(), std::size_t(1));
+        CHECK_EQ(seenPayloads.size(), std::size_t(1));
+        CHECK_EQ(installer.installs, 1);
+        CHECK_EQ(installer.lastManifestText, envelope);
+    }
+
+    // 真实 Ed25519 验签器 + 固定信封：验签后的 payload 必须能进入版本决策。
+    // 向量没有 artifacts，因此只验证“有新版本”提示，不进入安装。
+    {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        mote::UpdateEngineConfig config = engineConfig();
+        config.current_version = "1.0.0";
+        // 编译期公钥是生产 key；这里注入同一真实验签函数和固定测试公钥。
+        config.verifier = [](const std::string &text, mote::VerifiedUpdateManifest *verified,
+                             std::string *error) {
+            return mote::verifyAndExtractUpdateManifest(text, kTestPublicKey, verified, error);
+        };
+        mote::UpdateEngine engine(std::move(config), fetcher, store, ui, installer, nullptr);
+        engine.checkNow(1000);
+        const std::string signedEnvelope = loadSignedEnvelopeVector();
+        CHECK(!signedEnvelope.empty());
+        fetcher.respond(200, signedEnvelope);
+        CHECK(!engine.isChecking());
+        CHECK_EQ(ui.prompts.size(), std::size_t(1));
+        CHECK(ui.prompts[0].title.find("1.0.9") != std::string::npos);
+        CHECK_EQ(fetcher.urls.size(), std::size_t(1));
+        CHECK_EQ(installer.installs, 1);
+        CHECK_EQ(installer.lastManifestText, signedEnvelope);
+    }
+
+    // 密码学签名有效但业务 payload 非法：必须走到 parse 失败，仍不得回退/提示/安装。
+    {
+        // payload="{}" 的标准 Base64；签名由公开 RFC 测试种子生成，对应 kTestPublicKey。
+        const std::string payloadB64 = "e30=";
+        const std::string signatureB64 =
+            "tvQTIjfi/SekXO0NN9bfW8vQf2QEJ6/c3lpNqhqh925/94JNpY3yy7ATshfjpVEEkcLk19TfIQoIMGSOb9z6Cw==";
+        const std::string envelope = "{\"payload\":" + mote::quoteJson(payloadB64)
+            + ",\"signature\":" + mote::quoteJson(signatureB64)
+            + ",\"key_id\":\"2026-11\"}";
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        mote::UpdateEngineConfig config = engineConfig();
+        config.verifier = [](const std::string &text, mote::VerifiedUpdateManifest *verified,
+                             std::string *error) {
+            return mote::verifyAndExtractUpdateManifest(text, kTestPublicKey, verified, error);
+        };
+        mote::UpdateEngine engine(std::move(config), fetcher, store, ui, installer, nullptr);
+        engine.checkNow(1000);
+        fetcher.respond(200, envelope);
+        CHECK(!engine.isChecking());
+        CHECK_EQ(fetcher.urls.size(), std::size_t(1));
+        CHECK_EQ(ui.prompts.size(), std::size_t(0));
+        CHECK_EQ(installer.installs, 0);
+    }
+
+    // 无 .json 后缀的本地联调 URL 也必须得到不同的 .sig 地址。
+    {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        mote::UpdateEngineConfig config = engineConfig();
+        const std::string localUrl = "http://127.0.0.1:8765/manifest?channel=stable";
+        config.manifest_url = localUrl;
+        mote::UpdateEngine engine(std::move(config), fetcher, store, ui, installer, nullptr);
+        engine.checkNow(1000);
+        CHECK_EQ(fetcher.urls[0], "http://127.0.0.1:8765/manifest.sig?channel=stable");
+        fetcher.respond(404, "");
+        CHECK_EQ(fetcher.urls[1], localUrl);
+        fetcher.respond(200, good);
+    }
+
+    // 重复/迟到回调不能在回退后制造第三个请求；显式 .sig 输入能推导旧地址。
+    {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        mote::UpdateEngineConfig config = engineConfig();
+        config.manifest_url = envelopeUrl + "?channel=stable#ignored";
+        mote::UpdateEngine engine(std::move(config), fetcher, store, ui, installer, nullptr);
+        engine.checkNow(1000);
+        fetcher.respond(404, "");
+        CHECK_EQ(fetcher.urls.size(), std::size_t(2));
+        CHECK_EQ(fetcher.urls[1], legacyUrl + "?channel=stable#ignored");
+        // 旧信封请求的迟到回调带旧 request id，即使再次到达也不能完成/干扰回退。
+        CHECK_EQ(fetcher.callbacks.size(), std::size_t(2));
+        fetcher.callbacks[0](200, good, "");
+        CHECK(engine.isChecking());
+        CHECK_EQ(fetcher.urls.size(), std::size_t(2));
+        fetcher.respond(200, good);
+        fetcher.callbacks[0](200, makeManifest("9.9.9"), "");
+        CHECK(!engine.isChecking());
+        CHECK_EQ(fetcher.urls.size(), std::size_t(2));
     }
 }
 
@@ -1614,7 +1959,9 @@ int main()
     testJson();
     testUpdate();
     testUpdateEngine();
+    testUpdateEnvelopeFallback();
     testVerifySignature();
+    testSignedEnvelope();
     testBase64();
     testPaths();
     testTextEncoding();

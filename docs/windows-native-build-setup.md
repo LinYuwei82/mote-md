@@ -200,7 +200,7 @@ ctest --test-dir build/windows --output-on-failure
 |---|---|
 | configure | 末尾 `-- Build files have been written to: <...>\build\windows`，无 `FATAL_ERROR`（尤其不能有「未找到 WebView2 SDK」） |
 | build | 最后几行是 `[N/N] Linking CXX executable Mote.exe`，无 `error`、无新增 `warning`（本机实测警告 0、错误 0） |
-| 单测 | `100% tests passed out of 1`，`mote_core_tests ... Passed` |
+| 单测 | `100% tests passed, 0 tests failed out of 2`，`mote_core_tests` 与 `win_encoding_tests` 均 Passed |
 | 产物 | `build\windows\` 下同时有 `Mote.exe`、`WebView2Loader.dll`、`web\`、`fonts\`、`samples\` |
 | 运行 | 窗口打开，显示 `welcome.md` 内容与状态栏字数统计；标题为 `welcome.md - Mote` |
 
