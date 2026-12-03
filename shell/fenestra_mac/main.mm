@@ -2,6 +2,7 @@
 
 #import "mote_fenestra_menus.h"
 #import "mote_fenestra_shell.h"
+#import "updater.h"
 
 #include "core/perf.h"
 
@@ -44,6 +45,7 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
 - (void)bootWithStartupPaths:(NSArray<NSString *> *)paths;
 - (void)performCommandTag:(NSInteger)tag;
 - (MoteFenestraShell *)keyShell;
+- (void)installUpdateMenuItem;
 - (MoteFenestraShell *)createShellWithPending:(NSString *)path index:(std::size_t)index;
 - (MoteFenestraShell *)openNewWindowWithPath:(NSString *)path;
 @end
@@ -70,6 +72,7 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
     // 菜单：唯一来源 core/command_table，经 Fenestra 的 Menu 模型落到 NSMenu。
     gRuntime->set_menu_bar(MoteFenestraBuildMenu());
     MoteFenestraApplyAccelerators(NSApp.mainMenu, MoteFenestraMenuIndex());
+    [self installUpdateMenuItem];
     if (std::getenv("MOTE_KEYLOG"))
         MoteFenestraDumpMenu(NSApp.mainMenu);
 
@@ -148,6 +151,22 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
     if (!shell)
         shell = self.shells.lastObject;
     [shell performCommandWithTag:tag];
+}
+
+// 「检查更新…」只在平台层（mac 放应用菜单）。Fenestra 的主菜单首项是应用菜单，
+// 目前只有「退出」，这里把检查更新插到它前面并补一条分隔线。
+- (void)installUpdateMenuItem
+{
+    NSMenuItem *appItem = NSApp.mainMenu.itemArray.firstObject;
+    NSMenu *appMenu = appItem.submenu;
+    if (!appMenu)
+        return;
+    NSMenuItem *check = [[NSMenuItem alloc] initWithTitle:@"检查更新…"
+                                                   action:@selector(checkForUpdatesFromMenu:)
+                                            keyEquivalent:@""];
+    check.target = [MoteUpdater sharedUpdater];
+    [appMenu insertItem:check atIndex:0];
+    [appMenu insertItem:[NSMenuItem separatorItem] atIndex:1];
 }
 
 #pragma mark - 路由
@@ -306,6 +325,7 @@ int main(int argc, const char *argv[])
         NSApp.delegate = delegate;
         [delegate bootWithStartupPaths:
             (argc > 1 ? @[ [NSString stringWithUTF8String:argv[1]] ] : @[])];
+        [[MoteUpdater sharedUpdater] start];
         mote::perfMark("fenestra:window_shown");
 
         const int code = gRuntime->run();

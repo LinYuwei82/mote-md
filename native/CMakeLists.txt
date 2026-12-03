@@ -18,6 +18,11 @@ set(MOTE_SHELL_FENESTRA_WIN "${MOTE_REPO_ROOT}/shell/fenestra_win")
 # Step 1/2：用 Fenestra 的 Cocoa / Win32 外壳构建独立 target（旧 shell/mac、shell/win 保留，随时回滚）。
 # Fenestra 是独立仓库；默认不参与构建，显式开启时才要求 FENESTRA_ROOT。
 option(MOTE_FENESTRA_SHELL "构建 Fenestra 外壳（macOS: MoteFenestra；Windows: MoteFenestraWin）" OFF)
+# Mote 的更新链依赖 Fenestra 的 fns_updater（异步下载 / keyring / ApplyStrategy）。
+# 必须在下面 add_subdirectory(fenestra) 之前打开；Fenestra 默认 OFF。
+if(MOTE_FENESTRA_SHELL)
+  set(FENESTRA_ENABLE_UPDATER ON CACHE BOOL "构建 Fenestra 更新模块（MoteFenestra 依赖）" FORCE)
+endif()
 set(MOTE_FENESTRA_ROOT "$ENV{FENESTRA_ROOT}" CACHE PATH
     "Fenestra 仓库根目录（也可用环境变量 FENESTRA_ROOT）")
 # 兼容直接传 -DFENESTRA_ROOT=... 的写法（与 mdpad 的约定一致）。
@@ -193,6 +198,21 @@ else()
 endif()
 add_test(NAME win_encoding_tests COMMAND win_encoding_tests)
 
+# Fenestra 更新桥接单测：keyring 选钥、清单验签与用途隔离（复用发布向量）。
+if(MOTE_FENESTRA_SHELL)
+  add_executable(update_fenestra_tests tests/update_fenestra_tests.cpp)
+  target_link_libraries(update_fenestra_tests PRIVATE mote_update_fenestra)
+  set_target_properties(update_fenestra_tests PROPERTIES
+    CXX_STANDARD 23
+    CXX_STANDARD_REQUIRED ON)
+  if(MSVC)
+    target_compile_options(update_fenestra_tests PRIVATE /utf-8 /W4)
+  else()
+    target_compile_options(update_fenestra_tests PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-Wall>")
+  endif()
+  add_test(NAME update_fenestra_tests COMMAND update_fenestra_tests)
+endif()
+
 if(WIN32)
   # ---------------------------------------------------------------- Windows
   set(MOTE_WEBVIEW2_SDK "$ENV{WEBVIEW2_SDK}")
@@ -347,7 +367,7 @@ if(WIN32)
       "${MOTE_WEBVIEW2_SDK}/build/native/include")
 
     target_link_libraries(MoteFenestraWin PRIVATE
-      mote_core fns_kernel fns_platform mote_update win_encoding
+      mote_core fns_kernel fns_platform mote_update mote_update_fenestra win_encoding
       user32 gdi32 ole32 oleaut32 uuid advapi32 shlwapi shell32 comctl32
       urlmon windowscodecs winhttp bcrypt)
 
@@ -356,7 +376,8 @@ if(WIN32)
       MOTE_VERSION="${MOTE_VERSION}"
       MOTE_BUILD=${MOTE_BUILD}
       MOTE_BUILD_STR="${MOTE_BUILD}"
-      MOTE_BUILD_HASH="${MOTE_BUILD_HASH}")
+      MOTE_BUILD_HASH="${MOTE_BUILD_HASH}"
+      MOTE_FENESTRA_UPDATER=1)
 
     target_compile_options(MoteFenestraWin PRIVATE /utf-8 /W4 /permissive-)
     # app.rc 内嵌 Common Controls v6 manifest，关掉链接器自动生成的 manifest。
@@ -623,6 +644,8 @@ else()
       # 纯 AppKit 的对话框与导出图片内联，与旧壳共用实现，不复制一份。
       ${MOTE_SHELL_MAC}/dialogs.mm
       ${MOTE_SHELL_MAC}/html_export.mm
+      # 更新壳：清单拉取/验签走 Fenestra，下载与安装仍交给 Sparkle。
+      ${MOTE_SHELL_MAC}/updater.mm
       ${MOTE_WEB_FILES}
       ${MOTE_FONT_FILES}
       ${MOTE_SAMPLE_FILES}
@@ -652,15 +675,35 @@ else()
 
     target_compile_definitions(MoteFenestra PRIVATE
       MOTE_VERSION="${MOTE_VERSION}"
-      MOTE_BUILD=${MOTE_BUILD})
+      MOTE_BUILD=${MOTE_BUILD}
+      MOTE_FENESTRA_UPDATER=1
+      MOTE_SPARKLE_PUBKEY_B64="${MOTE_SPARKLE_PUBKEY}")
 
     target_link_libraries(MoteFenestra PRIVATE
       mote_core
+      mote_update_fenestra
       fns_kernel
       fns_platform
       "-framework Cocoa"
       "-framework WebKit"
       "-framework UniformTypeIdentifiers")
+
+    if(MOTE_SPARKLE_ENABLED)
+      target_link_libraries(MoteFenestra PRIVATE
+        "-F${MOTE_REPO_ROOT}/resources"
+        "-framework Sparkle")
+      target_compile_options(MoteFenestra PRIVATE "-F${MOTE_REPO_ROOT}/resources")
+      target_link_options(MoteFenestra PRIVATE
+        "-Wl,-rpath,@executable_path/../Frameworks")
+      target_include_directories(MoteFenestra PRIVATE
+        "${MOTE_SPARKLE_FRAMEWORK}/Headers")
+      add_custom_command(TARGET MoteFenestra POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory
+          "$<TARGET_BUNDLE_CONTENT_DIR:MoteFenestra>/Frameworks"
+        COMMAND ditto "${MOTE_SPARKLE_FRAMEWORK}"
+          "$<TARGET_BUNDLE_CONTENT_DIR:MoteFenestra>/Frameworks/Sparkle.framework"
+        COMMENT "Copy Sparkle.framework into MoteFenestra.app (symlinks resolved)")
+    endif()
 
     add_dependencies(MoteFenestra mote_editor_bundle mote_editor_css_bundle)
   endif()

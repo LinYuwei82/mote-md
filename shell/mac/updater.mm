@@ -6,11 +6,23 @@
 
 #include "mote/update_engine.h"
 
+#if defined(MOTE_FENESTRA_UPDATER)
+#include "fns/updater/http.h"
+#include "fns/updater/keyring.h"
+#include "mote/update_fenestra.h"
+// Sparkle EdDSA 公钥由 CMake 注入（与 Info.plist 的 SUPublicEDKey 同源）；
+// 缺失时不登记 Appcast 密钥，清单验签不受影响。
+#ifndef MOTE_SPARKLE_PUBKEY_B64
+#define MOTE_SPARKLE_PUBKEY_B64 ""
+#endif
+#endif
+
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <utility>
 
 #if __has_include(<Sparkle/Sparkle.h>)
 #import <Sparkle/Sparkle.h>
@@ -23,7 +35,10 @@ namespace {
 
 const NSTimeInterval kStartupDelay = 10.0;
 const NSTimeInterval kCheckInterval = 24 * 60 * 60;
+#if !defined(MOTE_FENESTRA_UPDATER)
+// 仅旧壳的 NSURLSession 清单请求用到；Fenestra 网络层自带超时。
 const NSTimeInterval kRequestTimeout = 15.0;
+#endif
 
 // 沿用旧版 NSUserDefaults 键名，升级后不丢「稍后」记录与灰度分桶标识
 NSString *const kLastCheckAtKey = @"MoteLastUpdateCheckAt";
@@ -59,10 +74,48 @@ std::string FromStr(NSString *text) { return text ? std::string(text.UTF8String)
 
 // ---- 四个平台适配器 ----
 
+#if defined(MOTE_FENESTRA_UPDATER)
+// Fenestra 错误码 → 中文原因（引擎只展示 error 文本）
+std::string UpdateErrorText(fns::updater::UpdateError code)
+{
+    switch (code) {
+    case fns::updater::UpdateError::Network:
+        return "网络请求失败";
+    case fns::updater::UpdateError::HttpStatus:
+        return "服务器返回非 200 状态";
+    case fns::updater::UpdateError::UnsupportedPlatform:
+        return "当前平台没有可用的网络实现";
+    default:
+        return "拉取更新清单失败";
+    }
+}
+#endif
+
 class MacFetcher : public mote::ManifestFetcher {
 public:
     void asyncGet(const std::string &url, Callback done) override
     {
+#if defined(MOTE_FENESTRA_UPDATER)
+        // Fenestra 的 NSURLSession 实现是同步接口：放到后台队列取回，
+        // 再切回主线程交给引擎（引擎要求 onManifest 在主线程）。
+        std::shared_ptr<fns::updater::HttpClient> client =
+            fns::updater::make_system_http_client();
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+          int status = 0;
+          std::string body;
+          std::string error;
+          if (auto response = client->get(url)) {
+              status = response->status;
+              body = std::move(response->body);
+          } else {
+              error = UpdateErrorText(response.error());
+          }
+          dispatch_async(dispatch_get_main_queue(), ^{
+            if (done)
+                done(status, std::move(body), std::move(error));
+          });
+        });
+#else
         NSURL *nsUrl = [NSURL URLWithString:ToStr(url)];
         if (!nsUrl) {
             if (done)
@@ -89,6 +142,7 @@ public:
                 });
               }];
         [task resume];
+#endif
     }
 };
 
@@ -297,6 +351,15 @@ std::string ResolveManifestUrl()
     config.os_label = "macOS";
     config.current_build = MOTE_BUILD;
     config.install_note = "安装过程会退出并重新打开 Mote。";
+#if defined(MOTE_FENESTRA_UPDATER)
+    // 验签交给 Fenestra Keyring：清单密钥（Manifest 用途）与 Sparkle 公钥
+    // （Appcast 用途）分离，清单签名不能由 Appcast 密钥冒充。
+    static const fns::updater::Keyring updateKeyring =
+        mote::makeUpdateKeyring(MOTE_SPARKLE_PUBKEY_B64);
+    config.verifier = [](const std::string &text, std::string *error) {
+        return mote::verifyUpdateManifestSignatureWithKeyring(text, updateKeyring, error);
+    };
+#endif
     _engine = std::make_unique<mote::UpdateEngine>(
         std::move(config), *_fetcher, *_store, *_ui, *_installer, EngineLog);
 }

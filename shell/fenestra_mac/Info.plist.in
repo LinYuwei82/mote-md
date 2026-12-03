@@ -47,6 +47,11 @@
 			</array>
 		</dict>
 	</array>
+	<!-- Sparkle 自动更新：appcast 地址与 EdDSA 公钥（下载、验签、替换由 Sparkle 完成） -->
+	<key>SUFeedURL</key>
+	<string>@SPARKLE_FEED_URL@</string>
+	<key>SUPublicEDKey</key>
+	<string>@MOTE_SPARKLE_PUBKEY@</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>@CMAKE_OSX_DEPLOYMENT_TARGET@</string>
 	<key>NSPrincipalClass</key>
