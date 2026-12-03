@@ -532,11 +532,12 @@ Windows 端分页由 Chromium 决定。
 
 | 平台 | 机制 | 签名验证 | 安装方式 |
 |------|------|----------|----------|
-| macOS | Sparkle 2 | 清单 Ed25519 + appcast EdDSA 双验签 | 下载 DMG → 替换 .app → 重启 |
+| macOS（Fenestra 版） | Fenestra 原生更新 | 清单 Ed25519 + zip SHA256/大小 | 下载 zip → 交换 .app → 自动重启 |
+| macOS（旧 Sparkle 版） | Sparkle 2（仅历史回滚） | 清单 Ed25519 + appcast EdDSA | 由旧壳下载并替换 .app；需先手动迁移到 Fenestra 版 |
 | Windows（安装版） | 应用内下载 | 清单 Ed25519 + 更新包 SHA256 | 静默安装 → 自动重启 |
 | Windows（绿色版） | 应用内下载 | 清单 Ed25519 + 更新包 SHA256 | 打开所在文件夹 → 解压覆盖 |
 
-自 1.0.26 起，macOS 与 Windows 共用同一套更新引擎：更新提示、进度与状态显示双平台一致，新版本一律先完成签名校验再进入安装，更新过程更稳。检查节奏与提示文案不变。
+macOS 与 Windows 共用更新检查、提示与判定逻辑；Fenestra 版 macOS 在替换前会检查未保存文档。旧 Sparkle 版不能保证直接识别 Fenestra 的新 zip/渠道：首次迁移请从官网下载新 DMG，退出旧 Mote 后拖入“应用程序”覆盖；之后才能使用原生自动更新。
 
 ### 19.4 macOS 隔离路径提示
 
@@ -566,7 +567,7 @@ Mote 已通过 Apple 公证（Notarized Developer ID）。macOS 14+ 在 Gatekeep
 ### Q：更新进度很慢 / 失败？
 
 - 检查网络：更新包托管在阿里云 OSS（`oss-cn-shenzhen`），通过 `dl.xiaotu.online` 直连访问
-- macOS 用户如果看到 Sparkle 自动重启后失败，通常是隔离路径（App Translocation）问题——把 Mote 拖进「应用程序」后重试
+- macOS 如果看到替换/重启失败，通常是隔离路径（App Translocation）或应用目录不可写——把 Mote 拖进「应用程序」后重试；Fenestra 版也可按提示从官网下载 DMG 手动覆盖
 
 ### Q：Windows 绿色版怎么更新？
 

@@ -8,7 +8,7 @@
 
 | 产品 | Ed25519 签名种子 | Sparkle 签名私钥 |
 |---|---|---|
-| Mote | `~/.config/mote-updates/ed25519_seed.b64`（`SIGN_KEY`） | `~/.config/mote-updates/sparkle_ed25519_seed.b64`（`SPARKLE_KEY`，对应包内 `SUPublicEDKey`）；与清单种子是两把独立 key，混用会让客户端报「此更新未正确签名」 |
+| Mote | `~/.config/mote-updates/ed25519_seed.b64`（`SIGN_KEY`，当前 Fenestra 必需） | 仅旧壳回滚：`~/.config/mote-updates/sparkle_ed25519_seed.b64`（`SPARKLE_KEY`，对应旧包 `SUPublicEDKey`）；Fenestra 不读取该 key |
 | 小兔 | `~/.config/xiaotu-updates/update_signing_2026.pem` | 无（iOS 自研） |
 | DevCard | `~/.config/devcard/manifest-keys/ed25519_seed.b64` | `~/.config/devcard/sparkle-keys/private_key.pem` |
 
@@ -147,9 +147,12 @@ python3 tools/release/manifest_v2.py resign --manifest /tmp/manifest-rollback.js
 
 ---
 
-## 场景四：appcast.xml 需要紧急重签（macOS Sparkle）
+## 场景四：旧壳 appcast.xml 需要紧急重签（仅 macOS Sparkle 回滚）
 
-Sparkle 2 的 appcast.xml 也有 Ed25519 签名。清单回滚时 appcast 必须同步，否则客户端可能卡在旧 feed。
+当前 Fenestra 发布链不生成/上传 appcast，也不登记 Appcast 公钥；此场景只影响仍在使用
+旧 `Mote.app` 的用户。Fenestra 清单回滚只需恢复已签名 manifest 及真实可下载的
+DMG/zip，不要把 appcast 当作必需步骤。若同时为旧壳回滚发布，则 appcast 必须同步，
+否则旧客户端可能卡在旧 feed。
 
 ```bash
 PRODUCT=mote
@@ -157,8 +160,8 @@ KEY=~/.config/mote-updates/ed25519_seed.b64                    # 清单 v2 签�
 SPARKLE_KEY=~/.config/mote-updates/sparkle_ed25519_seed.b64    # appcast 签名（对应包内 SUPublicEDKey）
 SPARKLE_BIN=~/.config/mote-updates/bin  # 或下载的 Sparkle 发行包 bin
 
-# 推荐：直接重跑发布脚本，由它重新生成并上传 appcast + manifest
-bash tools/release/publish_macos.sh
+# 仅旧壳回滚：显式 sparkle 模式重跑发布脚本，生成并上传 appcast + manifest
+MAC_UPDATE_MODE=sparkle bash tools/release/publish_macos.sh
 
 # 手工重签：sign_update 的对象是 DMG，不是 appcast.xml
 #   1) 取线上 appcast
@@ -183,7 +186,7 @@ ossutil -c ~/.config/xiaotu-updates/.env cp /tmp/appcast-live.xml \
 │   ├── 要快速救场、1 小时内 → 场景 2a 覆盖同名
 │   └── 能等下一轮正常发版 → 场景 2b 升版本号
 ├── 最新版本严重问题 → 场景三 回退清单到上一好版本
-└── macOS Sparkle appcast 问题 → 场景四 重签 appcast
+└── 旧 macOS 壳 Sparkle appcast 问题 → 场景四（Fenestra 不需要）
 
 任何场景完成后必做：
   guard.py verify-live --product X --kind mac/win --file ...

@@ -50,31 +50,38 @@ open build/release/Mote.app                      # 或直接运行
 ./build/release/Mote.app/Contents/MacOS/Mote 文档.md
 ```
 
-一键打包（构建 + Developer ID 签名 + 公证 + zip/DMG + 依赖自检）：
+当前 Fenestra 壳构建（需本机 Fenestra 仓库）：
 
 ```bash
-bash tools/package/package_macos.sh --dmg
-# 产物：dist/Mote-macOS-native.zip / dist/Mote-macOS-native-*.dmg
-# 体积（1.0.40 实测）：.app 约 7.8 MB（含 Sparkle.framework）/ DMG 约 3.2 MB（3,219,950 字节）
+cmake -S native -B build/fenestra -G Ninja \
+  -DCMAKE_BUILD_TYPE=Release -DMOTE_FENESTRA_SHELL=ON \
+  -DMOTE_FENESTRA_ROOT=/path/to/fenestra
+cmake --build build/fenestra --target MoteFenestra
+open build/fenestra/MoteFenestra.app
 ```
 
-**发布前有四层门禁（2026-11-19 起），杜绝 1.0.4 残缺 DMG 回归：**
+Fenestra 发布打包（Developer ID 签名 + 公证 + DMG + 自动更新 zip）：
 
-| 层 | 位置 | 行为 |
-|---|---|---|
-| configure | CMakeLists.txt `-DMOTE_RELEASE_BUILD=ON` | Sparkle.framework 缺失 → **FATAL_ERROR**（旧名 `MOTE_STRICT_BUILD` 仍兼容） |
-| configure 自动修复 | CMakeLists.txt（macOS 分支） | Sparkle 2.x tarball 缺 `Versions/Current` 符号链接 → 自动探测并补建 |
-| 打包脚本 | `package_macos.sh` | `.app/Contents/Frameworks/Sparkle.framework` 必须存在 + `.app ≥ 1024 KB` → exit 1 |
-| 发布脚本 | `publish_macos.sh` | DMG 内同样双保险 |
+```bash
+MOTE_FENESTRA_ROOT=/path/to/fenestra bash tools/package/package_fenestra_macos.sh
+# 产物：dist/Mote-Fenestra-macOS-native-<版本>.dmg
+#       dist/Mote-Fenestra-macOS-native-<版本>.zip（顶层仅 MoteFenestra.app）
+```
 
-Sparkle 2.x tarball（如 `Sparkle-2.7.0.tar.xz`）已知缺陷：顶层符号链接
-`Sparkle -> Versions/Current/Sparkle` 存在，但 `Versions/Current` 本身缺失。
-configure 阶段会自动探测 `Versions/` 下唯一子目录（如 `B`）并补建
-`Current -> B`，**新机器 setup 不用再手动 `ln -sfn B Current`**——CMake 自动处理。
+发布门禁会拒绝 Fenestra 包中的 Sparkle.framework、`SUFeedURL` 和
+`SUPublicEDKey`，并校验主程序内嵌的 v2 manifest 地址。manifest 同时记录
+DMG 与 zip 的真实大小和 SHA256；Fenestra 客户端下载 zip、复验清单与摘要、
+交换 `.app` 后重启。
 
-开发机本地开发如果没有 Sparkle，可以不加 `-DMOTE_RELEASE_BUILD=ON`，configure
-只会 WARNING 并继续；产物缺 framework 时应用内更新会退回浏览器下载。
-**CI 和正式发布脚本一律传 `-DMOTE_RELEASE_BUILD=ON`**。
+旧 `Mote.app` / `package_macos.sh` 仅作为 Sparkle 历史回滚 target 保留，
+不属于当前 Fenestra 发布链；其 `-DMOTE_RELEASE_BUILD=ON` 仍要求
+`resources/Sparkle.framework`。`publish_macos.sh` 默认 `MAC_UPDATE_MODE=fenestra`，
+只有显式设置 `MAC_UPDATE_MODE=sparkle` 才生成/上传 appcast。
+
+**从已安装 Sparkle 旧版迁移：**旧客户端的自动更新依赖 appcast 和旧包渠道，
+不能保证识别新的 Fenestra zip/签名信封。请从官网下载新 DMG，退出旧 Mote 后
+拖入“应用程序”完成一次性手动覆盖；首次启动 Fenestra 版之后，才使用上述原生
+zip 更新。不要宣称旧版可无感迁移。
 
 `tools/preflight.sh` 可在干净构建后跑一次启动冒烟。
 
@@ -111,16 +118,17 @@ powershell -ExecutionPolicy Bypass -File packaging\build_installer.ps1
 
 | 用途 | OSS key |
 | --- | --- |
-| macOS 安装包 | `mote/mote-<version>-macos-arm64.dmg` |
-| Sparkle feed（EdDSA 验签 + 下载） | `mote/updates/<channel>/appcast.xml` |
+| macOS DMG（手动下载/迁移） | `mote/mote-<version>-macos-arm64.dmg` |
+| macOS app zip（Fenestra 自动交换） | `mote/mote-<version>-macos-arm64.zip` |
+| 旧壳 Sparkle feed（仅 legacy 回滚） | `mote/updates/<channel>/appcast.xml` |
 | 统一更新清单（两平台同一份，Ed25519 验签） | `mote/updates/<channel>/manifest.json` |
 | 发布说明页（清单 `notes_url` 指向它） | `mote/release-notes-<version>.html` |
 | Windows 绿色包（zip） | `mote/mote-<version>-win64-portable.zip` |
 | Windows 安装包（exe，可选） | `mote/mote-<version>-win64-setup.exe` |
 
 ```bash
-MOTE_BUILD=$(tr -d '[:space:]' < BUILD.txt) bash tools/package/package_macos.sh --dmg   # 签名 + 公证 + DMG
-MOTE_BUILD=$(tr -d '[:space:]' < BUILD.txt) bash tools/release/publish_macos.sh         # 公证门禁 → EdDSA 签名 → appcast + manifest.json → 上传 → 线上校验
+MOTE_FENESTRA_ROOT=/path/to/fenestra bash tools/package/package_fenestra_macos.sh  # 签名 + 公证 + DMG + zip
+MOTE_BUILD=$(tr -d '[:space:]' < BUILD.txt) bash tools/release/publish_macos.sh      # 公证/结构门禁 → manifest.json → 上传 DMG+zip+清单 → 线上校验
 ```
 
 发布脚本会自动检测 `docs/release-notes-<版本>.html`：存在就上传到
@@ -156,11 +164,11 @@ CI 用 `release_tag.py parse --ensure-latest` 解析 tag 并注入 `MOTE_BUILD`�
 - 官网与下载页统一由独立仓库 **site**（默认与 mote 同级）维护：mote 里的 `deploy_site.sh` 读取 `../site` 发布 ECS 正式站；独立 OSS 桶 `xiaotu-site-sz` 用 `publish_site_oss.sh` 发布 `pre.xiaotu.online` 预览镜像（可用 `SITE_DIR=/path/to/site` 指定检出位置）。旧的单页站点与 `publish_site.ps1` 已退役，`dl.xiaotu.online` 根路径只做跳转，不再承载页面。
 - 版本号只改仓库根的 `VERSION.txt`（单行 `x.y.z`），下一次发布的构建号只改 `BUILD.txt`（单行数字），各发布脚本、`release_tag.py` 与 CMake 都从那里读。
 - 发布说明页：把 `docs/release-notes-<版本>.html` 放进仓库即可，macOS 与 Windows 发布脚本都会自动上传并写进清单 `notes_url`，客户端弹窗据此显示「查看完整更新说明…」。要指向外部页面时用 `NOTES_URL`（绝对地址）覆盖，此时脚本不再上传本地文件；缺页则不写该字段，老清单与老客户端都不受影响。已发布版本可用 `tools/release/manifest_v2.py resign --notes-url <地址>` 补发，无需重新打包。
-- Sparkle 2 强制 EdDSA：私钥在发布机 `~/.config/mote-updates/`，公钥写进 `Info.plist` 的 `SUPublicEDKey`，都不随仓库分发。
-- 检查权在自研模块（`SUEnableAutomaticChecks=false`）：Sparkle 只负责下载、验签、替换、重启。
+- 当前 Fenestra macOS 链路只使用 manifest Ed25519 签名与 zip SHA256，不登记 Appcast 公钥；清单私钥在发布机 `~/.config/mote-updates/ed25519_seed.b64`。旧壳的 Sparkle EdDSA 密钥仅用于 `MAC_UPDATE_MODE=sparkle` 历史回滚。
+- 检查与更新时机由自研 `UpdateEngine` 控制：Fenestra 负责 HTTP 下载、SHA256/大小校验、`.app` 交换和重启；替换前会检查未保存文档。
 - Windows 按安装形态取包：exe 同级有 `unins000.exe` 判为安装版，优先用 `platforms.windows.artifacts.setup`；否则用 `artifacts.portable` 的 zip；清单缺首选产物时回落到另一种。下载在应用内完成并校验 SHA256：安装版静默安装后自动重启，绿色版下载校验后提示、自动退出并打开所在文件夹，由用户解压覆盖。两条路径都会先检查未保存文档。
 - `publish_windows.ps1` 会一并发布安装包（`dist\Mote-Setup-<版本>.exe` 存在时），并逐项校验线上 zip、安装包与清单三者一致。
-- 两个平台共用一份 `manifest.json`：macOS 只取 `platforms.macos`（`artifacts.dmg`），Windows 只取 `platforms.windows`（`artifacts.setup` / `artifacts.portable`），不会把 `.dmg` 当成 Windows 包。
+- 两个平台共用一份 `manifest.json`：Fenestra macOS 取 `platforms.macos.artifacts.zip`（顶层仅 `.app`），旧 macOS 壳取 `artifacts.dmg`；Windows 取 `artifacts.setup` / `artifacts.portable`，不会把 `.dmg` 或 macOS zip 当成 Windows 包。
 
 ### 官网（xiaotu.online）
 
@@ -211,8 +219,8 @@ macOS 用 `Cmd`；Windows 把 `Cmd` 换成 `Ctrl`（`Option` 换成 `Alt`）。
 
 - **仅 arm64**：macOS 包只含 arm64 切片，Intel Mac 需自行重新构建。
 - **发布包需 Developer ID + 公证**：`package_macos.sh` 把签名证书与 notarytool 凭据作为硬性前提，不满足直接失败；已删除 `--skip-sign` / `--skip-notarize` 旁路参数。
-- **更新包强制 EdDSA 验签**：Sparkle 2 不接受只签 Developer ID 的更新包；签名私钥只在发布机上，丢失后无法为已发布版本续签。
-- **macOS 包只依赖系统框架**：正式发布一律带 Sparkle.framework（1.0.40 实测 `.app` 约 7.8 MB、DMG 约 3.2 MB），由 `MOTE_RELEASE_BUILD=ON` + `package_macos.sh` / `publish_macos.sh` 多层门禁硬拦截缺 framework 的产物；WebKit 由系统提供。
+- **当前 macOS 更新信任链**：manifest 由内嵌 Ed25519 公钥验签，zip 另按清单 SHA256/大小校验；Developer ID 与公证仍是发布门禁。旧壳 Sparkle EdDSA 仅用于历史回滚。
+- **macOS 包只依赖系统框架与 Fenestra 静态链接**：Fenestra 包不得携带 Sparkle.framework；WebKit 由系统提供。体积以当次同架构、同压缩方式实测为准，不沿用早期估计。
 - **源码模式无语法高亮**：`Cmd+E` 下是纯文本编辑区。
 - **跨块查找需要显式换行**：块与块之间在检索文本里按一个换行计算，查询需用 `⌥↩` 或粘贴多行输入换行；命中边界落在行内格式内部时替换会拒绝（查找与高亮仍正常）。
 - **深色模式只覆盖正文区域**：网页侧（正文、标题、引用、表格、行内代码、代码块与语法高亮、目录、查找高亮、斜杠浮层）全部跟随主题；状态栏在深色下单独上色。菜单栏仍是系统原生外观，不随文档主题变化。
@@ -247,7 +255,7 @@ resources/
   icons/                 应用图标
   samples/               内置示例文档与示例图
   win/                   Windows 资源脚本（图标）
-  Sparkle.framework      macOS 更新框架（构建时拷进 bundle，已 gitignore）
+  Sparkle.framework      仅旧 macOS 壳回滚使用（已 gitignore；Fenestra 不链接/拷贝）
 packaging/               Inno Setup 配置、公证 entitlements、nginx 与证书续期脚本
 tools/release/           发布脚本：清单生成与签名、双平台发布、官网同步、guard 校验
 tools/editor/            前端分片拼接（split_editor.py）与纯函数/事件级测试
