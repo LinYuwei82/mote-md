@@ -1,10 +1,13 @@
 #!/bin/bash
-# Fenestra 外壳 macOS 发布包：构建 MoteFenestra.app → Developer ID 签名 → 公证 → DMG。
+# Fenestra 外壳 macOS 发布包：构建 MoteFenestra.app → Developer ID 签名 → 公证 → DMG + app zip。
 # 与 package_macos.sh 分开：旧壳产物是 Mote.app，新壳是 MoteFenestra.app，避免互相覆盖。
+# zip 顶层只含 MoteFenestra.app，供 Fenestra make_app_bundle_strategy 解包交换；
+# DMG 供手动下载与一次性迁移。两者必须来自同一次签名构建，分别记录 SHA256/大小。
 #
 # 用法：
 #   MOTE_FENESTRA_ROOT=/path/to/fenestra bash tools/package/package_fenestra_macos.sh
 # 输出：dist/Mote-Fenestra-macOS-native-<版本>.dmg
+#       dist/Mote-Fenestra-macOS-native-<版本>.zip
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -107,6 +110,14 @@ tr '\r' '\n' < "$STAGE/notary.log" | grep -q 'status: Accepted' || {
 
 xcrun stapler staple "$DMG"
 xcrun stapler validate "$DMG"
+# 同一 .app 已随 DMG 公证；把票据也 stapling 到 app，再生成自动更新 zip。
+# 注意：必须在 stapling 后计算 zip 的 SHA256/size，不能复用签名前或 DMG 的摘要。
+xcrun stapler staple "$APP_STAGE"
+xcrun stapler validate "$APP_STAGE"
+ZIP="$STAGE/$PKG_NAME-$APP_VERSION.zip"
+ditto -c -k --keepParent "$APP_STAGE" "$ZIP"
+unzip -t "$ZIP" >/dev/null
+
 MNT="$STAGE/mnt"; mkdir -p "$MNT"
 hdiutil attach "$DMG" -nobrowse -mountpoint "$MNT" >/dev/null
 spctl --assess --type execute -vv "$MNT/$APP_NAME.app" 2>&1 | grep -q accepted || {
@@ -115,5 +126,9 @@ hdiutil detach "$MNT" >/dev/null
 
 mkdir -p "$DIST_DIR"
 cp "$DMG" "$DIST_DIR/"
+cp "$ZIP" "$DIST_DIR/"
 echo "DMG：$DIST_DIR/$PKG_NAME-$APP_VERSION.dmg"
-stat -f "字节数：%z" "$DIST_DIR/$PKG_NAME-$APP_VERSION.dmg"
+stat -f "DMG 字节数：%z" "$DIST_DIR/$PKG_NAME-$APP_VERSION.dmg"
+echo "ZIP：$DIST_DIR/$PKG_NAME-$APP_VERSION.zip"
+stat -f "ZIP 字节数：%z" "$DIST_DIR/$PKG_NAME-$APP_VERSION.zip"
+shasum -a 256 "$DIST_DIR/$PKG_NAME-$APP_VERSION.dmg" "$DIST_DIR/$PKG_NAME-$APP_VERSION.zip"

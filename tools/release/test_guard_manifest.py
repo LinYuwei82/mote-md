@@ -32,10 +32,10 @@ def _url(version: str, ext: str) -> str:
 
 
 def _manifest() -> dict:
-    exts = {"dmg": "macos-arm64.dmg", "setup": "win64-setup.exe",
-            "portable": "win64-portable.zip"}
+    exts = {"dmg": "macos-arm64.dmg", "zip": "macos-arm64.zip",
+            "setup": "win64-setup.exe", "portable": "win64-portable.zip"}
     platforms = {}
-    for name, roles in (("macos", ("dmg",)), ("windows", ("setup", "portable"))):
+    for name, roles in (("macos", ("dmg", "zip")), ("windows", ("setup", "portable"))):
         platforms[name] = {
             "version": VERSION,
             "build": BUILD,
@@ -111,6 +111,13 @@ class GuardManifestTest(unittest.TestCase):
         data["platforms"]["windows"]["build"] = 0
         _check(data)
 
+    def test_fenestra_app_zip_uses_macos_zip_key(self):
+        data = _manifest()
+        _check(data, artifacts=[_artifact("dmg"), _artifact("app-zip")])
+        data["platforms"]["macos"]["artifacts"]["zip"]["sha256"] = "b" * 64
+        self._assert_die(data, "zip.sha256 与本地 SHA256 不一致",
+                         artifacts=[_artifact("dmg"), _artifact("app-zip")])
+
     def test_artifact_entry_mismatch(self):
         data = _manifest()
         data["platforms"]["macos"]["artifacts"]["dmg"]["size"] = 99
@@ -125,7 +132,7 @@ class GuardManifestTest(unittest.TestCase):
         self._assert_die(data, "v2 命名不一致")
 
         data = _manifest()
-        del data["platforms"]["macos"]["artifacts"]["dmg"]
+        data["platforms"]["macos"]["artifacts"] = {}
         self._assert_die(data, "artifacts 为空")
 
     @unittest.skipUnless(PRODUCT == "devcard", "仅 DevCard 要求双平台同时存在")

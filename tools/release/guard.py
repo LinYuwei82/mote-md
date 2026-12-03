@@ -76,6 +76,7 @@ HEADERS = {
     "dmg": ("application/octet-stream", "immutable"),
     "setup": ("application/octet-stream", "immutable"),
     "zip": ("application/zip", "immutable"),
+    "app-zip": ("application/zip", "immutable"),
     "manifest.json": ("application/json", "max-age=60"),
     "appcast.xml": (("application/xml", "application/rss+xml"), "max-age=60"),
     "edSignature": ("text/plain", "max-age=300"),
@@ -301,11 +302,15 @@ def appcast_key(product: str, channel: str) -> str:
 # v2 安装包命名：<product>-<version>-<os>-<arch>-<type>.<ext>
 V2_ROLE_EXT = {
     "dmg": "macos-arm64.dmg",
+    "zip": "macos-arm64.zip",
+    "app-zip": "macos-arm64.zip",
     "setup": "win64-setup.exe",
     "portable": "win64-portable.zip",
 }
-# guard 内部 role → v2 artifacts key
-V2_ROLE_MAP = {"dmg": "dmg", "setup": "setup", "zip": "portable"}
+# guard 内部 role → v2 artifacts key。Windows 的 zip 是 portable；
+# macOS 的 app-zip 是独立的 zip key，不能映射到 Windows portable。
+V2_ROLE_MAP = {"dmg": "dmg", "setup": "setup", "zip": "portable",
+               "app-zip": "zip"}
 V2_PLATFORM = {"mac": "macos", "win": "windows"}
 V2_ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
@@ -510,7 +515,7 @@ def existing_artifact_ok(url: str, size: int, md5: str) -> None:
 
 
 def check_mac_embed(path: Path, product: str, channel: str, base: str, version: str,
-                    schema: str) -> None:
+                    schema: str, update_mode: str = "sparkle") -> None:
     if sys.platform != "darwin":
         warn("非 macOS 环境，跳过 DMG 内嵌地址检查与签名/公证验证")
         return
@@ -545,25 +550,61 @@ def check_mac_embed(path: Path, product: str, channel: str, base: str, version: 
     got = str(info.get("CFBundleShortVersionString", ""))
     if got != version:
         die(f"DMG 内版本 {got} 与文件名版本 {version} 不一致")
-    # CFBundleVersion（构建号）必须是纯数字 > 0（Sparkle 2.7+ 规范：与 ShortVersionString 分离）
+    # CFBundleVersion（构建号）必须是纯数字 > 0（与 ShortVersionString 分离）
     got_build = str(info.get("CFBundleVersion", ""))
     if not got_build.isdigit() or int(got_build) <= 0:
         die(f"DMG 内 CFBundleVersion（{got_build}）必须是纯数字 > 0；"
             "CMake 需传 -DMOTE_BUILD=<数字>（package_macos.sh 已强制）")
     ok(f"DMG 内嵌版本/build：{got} / {got_build}")
     feed = str(info.get("SUFeedURL", ""))
-    want_feed = f"{base}/{appcast_key(product, channel)}"
-    if feed != want_feed:
-        die(f"DMG 内 SUFeedURL 与发布地址不一致：\n    包内 {feed or '(空)'}\n    应为 {want_feed}")
-    if not info.get("SUPublicEDKey"):
-        die("DMG 内 App 缺少 SUPublicEDKey")
+    if update_mode == "fenestra":
+        if feed or info.get("SUPublicEDKey"):
+            die("Fenestra App 不应包含 SUFeedURL / SUPublicEDKey")
+        want_manifest = f"{base}/{manifest_v2_key(product, channel)}"
+        # 地址同时以编译期 UTF-8 字符串进入主可执行文件；Info.plist 不再承载它。
+        exe_path = app_path / "Contents" / "MacOS" / "MoteFenestra"
+        if not exe_path.is_file():
+            die(f"Fenestra App 缺少主可执行文件：{exe_path}")
+        if want_manifest.encode("utf-8") not in exe_path.read_bytes():
+            die(f"Fenestra 可执行文件未包含清单地址：{want_manifest}")
+        frameworks = app_path / "Contents" / "Frameworks" / "Sparkle.framework"
+        if frameworks.exists():
+            die("Fenestra App 仍携带 Sparkle.framework")
+        ok(f"Fenestra 内嵌 v2 清单地址正确（{want_manifest}）")
+    else:
+        want_feed = f"{base}/{appcast_key(product, channel)}"
+        if feed != want_feed:
+            die(f"DMG 内 SUFeedURL 与发布地址不一致：\n    包内 {feed or '(空)'}\n    应为 {want_feed}")
+        if not info.get("SUPublicEDKey"):
+            die("DMG 内 App 缺少 SUPublicEDKey")
+        ok(f"DMG 内嵌地址正确（{feed}）")
     spec = product_spec(product)
     if "XiaotuUpdateManifestURL" in spec.get("mac_extra", {}):
         want = f"{base}/{manifest_v2_key(product, channel) if schema == 'v2' else manifest_key(product, channel, 'mac')}"
         got_url = str(info.get("XiaotuUpdateManifestURL", ""))
         if got_url != want:
             die(f"DMG 内 XiaotuUpdateManifestURL 与发布地址不一致：{got_url or '(空)'} != {want}")
-    ok(f"DMG 内嵌地址正确（{feed}）")
+
+
+def check_mac_app_zip(path: Path, version: str) -> None:
+    """Fenestra swap_app_bundle 只解包 zip 顶层的一个 .app，不能用嵌套目录。"""
+    with zipfile.ZipFile(path) as z:
+        roots = {name.replace("\\", "/").split("/", 1)[0] for name in z.namelist()
+                 if not name.startswith("__MACOSX/")}
+        apps = [root for root in roots if root.endswith(".app")]
+        if len(apps) != 1 or len(roots - set(apps)):
+            die("macOS app zip 顶层必须且只能有一个 .app（不能嵌套在目录中，"
+                "也不能附带 DMG/脚本）")
+        plist = f"{apps[0]}/Contents/Info.plist"
+        if plist not in z.namelist():
+            die(f"app zip 缺少 {plist}")
+        with z.open(plist) as f:
+            info = plistlib.load(f)
+        if str(info.get("CFBundleShortVersionString", "")) != version:
+            die("app zip 内版本与清单/文件名不一致")
+        if info.get("SUFeedURL") or info.get("SUPublicEDKey"):
+            die("app zip 的 Info.plist 仍含 Sparkle 更新键")
+    ok("macOS app zip 顶层 .app / 版本 / 无 Sparkle 键检查通过")
 
 
 def check_win_embed(zip_path: Path, product: str, channel: str, base: str,
@@ -856,7 +897,8 @@ def collect_artifacts(product: str, kind: str, file: Path, zip_file: Optional[Pa
         role = "setup"
     pairs = [(file, role, name)]
     if zip_file:
-        pairs.append((zip_file, "zip", zip_name))
+        # --zip 在 mac 子命令里表示 Fenestra app zip；在 win 里表示绿色包。
+        pairs.append((zip_file, "app-zip" if kind == "mac" else "zip", zip_name))
     artifacts: List[Artifact] = []
     versions = set()
     for path, r, override in pairs:
@@ -924,7 +966,16 @@ def cmd_preflight(args: argparse.Namespace) -> int:
         if not args.offline:
             existing_artifact_ok(f"{base}/{key}", art.size, file_digests(art.path)[2])
     if args.kind == "mac":
-        check_mac_embed(Path(args.file), args.product, args.channel, base, version, schema)
+        if args.mac_update == "fenestra":
+            if not args.zip:
+                die("Fenestra 发布必须用 --zip 提供与 DMG 同源的 app zip")
+            roles = {art.role for art in artifacts}
+            if not {"dmg", "app-zip"}.issubset(roles):
+                die("Fenestra 清单必须同时校验 dmg 与 app-zip")
+        check_mac_embed(Path(args.file), args.product, args.channel, base, version, schema,
+                        args.mac_update)
+        if args.zip:
+            check_mac_app_zip(Path(args.zip), version)
     else:
         zip_path = Path(args.zip) if args.zip else (Path(args.file) if args.file.lower().endswith(".zip") else None)
         if zip_path:
@@ -989,7 +1040,8 @@ def cmd_verify_live(args: argparse.Namespace) -> int:
         ok(f"{url}  {art.size} B  {got_ct}")
 
     appcast_url = f"{base}/{appcast_key(args.product, args.channel)}"
-    if args.kind == "mac":
+    if args.kind == "mac" and not (args.product == "mote"
+                                   and args.mac_update == "fenestra"):
         body = get_text(appcast_url)
         if body is None:
             die(f"appcast 不存在：{appcast_url}")
@@ -1270,7 +1322,8 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         icon, line = _doctor_check_file(keys["sign_key"], "v2 清单 Ed25519 签名种子")
         checks.append((icon, line))
         print(f"  {icon} {line}")
-    if plat in ("mac", "both") and "sparkle_key" in keys:
+    if (plat in ("mac", "both") and "sparkle_key" in keys
+            and not (product == "mote" and args.mac_update == "fenestra")):
         icon, line = _doctor_check_file(keys["sparkle_key"], "Sparkle Ed25519 签名私钥", required=False)
         checks.append((icon, line))
         print(f"  {icon} {line}")
@@ -1285,8 +1338,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     checks.append((icon, line))
     print(f"  {icon} {line}")
 
-    # ---- Sparkle sign_update（macOS only）----
-    if plat in ("mac", "both"):
+    # ---- Sparkle sign_update（仅旧壳 / 其他产品；Fenestra 不需要）----
+    if plat in ("mac", "both") and not (product == "mote"
+                                        and args.mac_update == "fenestra"):
         found = False
         sparkle_bin = os.environ.get("SPARKLE_BIN")
         if sparkle_bin and Path(f"{sparkle_bin}/sign_update").is_file():
@@ -1344,13 +1398,17 @@ def build_parser() -> argparse.ArgumentParser:
         s.add_argument("--product", required=True, choices=sorted(PRODUCTS))
         s.add_argument("--platform", default="mac", choices=["mac", "win", "both"],
                        help="要发布的目标平台（默认 mac）")
+        s.add_argument("--mac-update", choices=["sparkle", "fenestra"], default="sparkle",
+                       help="mote fenestra 模式不检查 Sparkle 私钥/sign_update")
 
     for name in ("preflight", "verify-live"):
         s = sub.add_parser(name)
         s.add_argument("--product", required=True, choices=sorted(PRODUCTS))
         s.add_argument("--kind", required=True, choices=["mac", "win"])
         s.add_argument("--file", required=True, help="dmg / setup.exe / zip")
-        s.add_argument("--zip", help="Windows 绿色包（与 setup 一起校验）")
+        s.add_argument("--zip", help="win: 绿色包；mac: Fenestra 顶层 .app zip")
+        s.add_argument("--mac-update", choices=["sparkle", "fenestra"], default="sparkle",
+                       help="macOS 更新形态；fenestra 不要求 appcast/Sparkle 公钥")
         s.add_argument("--name", help="主产物远端文件名（本地名不规范时使用）")
         s.add_argument("--zip-name", help="绿色包远端文件名")
         s.add_argument("--channel", default="stable")

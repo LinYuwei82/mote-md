@@ -649,7 +649,7 @@ else()
       # 纯 AppKit 的对话框与导出图片内联，与旧壳共用实现，不复制一份。
       ${MOTE_SHELL_MAC}/dialogs.mm
       ${MOTE_SHELL_MAC}/html_export.mm
-      # 更新壳：清单拉取/验签走 Fenestra；确认后打开 DMG 手动安装，不链接 Sparkle。
+      # 更新壳：v2 清单验签、zip 下载与 Fenestra bundle 交换，不链接 Sparkle。
       ${MOTE_SHELL_MAC}/updater.mm
       ${MOTE_WEB_FILES}
       ${MOTE_FONT_FILES}
@@ -693,7 +693,7 @@ else()
       "-framework WebKit"
       "-framework UniformTypeIdentifiers")
 
-    # 不在此链接或拷贝 Sparkle：Fenestra 壳只使用 v2 manifest + DMG 手动安装。
+    # 不在此链接或拷贝 Sparkle：Fenestra 壳只使用 v2 manifest + app zip 自动交换。
     # 清掉旧构建树遗留的副本，避免增量构建把已废弃 framework 继续带进 app。
     add_custom_command(TARGET MoteFenestra POST_BUILD
       COMMAND ${CMAKE_COMMAND} -E rm -rf

@@ -106,11 +106,11 @@ class TestPublishMacos(unittest.TestCase):
             "SIGN_KEY": str(Path(tempfile.mkdtemp()) / "missing.b64"),
         }, expect_code=1, expect_stderr_contains="更新签名私钥不存在")
 
-    def test_sign_update_must_be_found(self):
-        """清单与 appcast 是两把独立 key（SIGN_KEY / SPARKLE_KEY，均已在 setUp 备好）；
-        本条验证缺少 Sparkle 的 sign_update 工具时发布直接失败。"""
+    def test_sign_update_must_be_found_in_legacy_mode(self):
+        """只有显式 legacy Sparkle 回滚模式需要 sign_update。"""
         home = Path(tempfile.mkdtemp())
         self.r.run(self.script, env_override={
+            "MAC_UPDATE_MODE": "sparkle",
             "DMG_PATH": self._fake_dmg(),
             "HOME": str(home),
             "SIGN_KEY": str(self.r.cfg / "ed25519_seed.b64"),
