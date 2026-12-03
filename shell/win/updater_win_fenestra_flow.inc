@@ -247,18 +247,18 @@ void begin_download(HWND hwnd, const UpdateTarget &target, const std::string &ma
     if (target.installer) {
         // 实际安装器是 Inno Setup（mote.iss）：参数语义与旧壳一致。
         // runner 只负责拉起安装器并返回 0；安装完成后由 /RELAUNCH=1 重启。
-        fns::updater::NsisOptions options;
-        options.silent_args =
+        fns::updater::NsisOptions nsis_options;
+        nsis_options.silent_args =
             "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RELAUNCH=1";
         const std::wstring installer = dest.wstring();
-        const std::wstring installer_args = utf8_to_wide(options.silent_args);
-        options.runner = [installer, installer_args](const std::string &) -> int {
+        const std::wstring installer_args = utf8_to_wide(nsis_options.silent_args);
+        nsis_options.runner = [installer, installer_args](const std::string &) -> int {
             const HINSTANCE launched =
                 ShellExecuteW(nullptr, L"open", installer.c_str(), installer_args.c_str(),
                               nullptr, SW_SHOWNORMAL);
             return reinterpret_cast<INT_PTR>(launched) > 32 ? 0 : 1;
         };
-        auto strategy = fns::updater::make_nsis_strategy(std::move(options));
+        auto strategy = fns::updater::make_nsis_strategy(std::move(nsis_options));
         const auto applied = fns::updater::apply_update(dest, *strategy);
         if (!applied) {
             MoteAlert(hwnd, L"无法启动安装程序",
