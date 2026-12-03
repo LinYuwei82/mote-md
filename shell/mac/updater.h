@@ -2,6 +2,10 @@
 
 #import <Cocoa/Cocoa.h>
 
+#if defined(MOTE_FENESTRA_UPDATER)
+#include "mote/update_engine.h"
+#endif
+
 // 在线更新的「自研检查」入口：拉取 OSS 上的 manifest.json（v2 统一清单）→
 // 验签 + 用 core/update 判定 → 自定义弹窗；用户同意后交给 Sparkle 完成下载、
 // 验签、替换与重启。
@@ -15,5 +19,13 @@
 
 // 菜单入口：强制立即检查，并明确告知结果
 - (void)checkForUpdatesFromMenu:(id)sender;
+
+#if defined(MOTE_FENESTRA_UPDATER)
+// 关于页只读快照：最近一次检查结论（不触发检查）。
+- (mote::UpdateCheckSnapshot)fenestraUpdateSnapshot;
+
+// 每次检查结束（含用户关闭结果提示）后回调；供关于页动作触发刷新。
+- (void)setFenestraCheckCompletionHandler:(void (^)(void))handler;
+#endif
 
 @end

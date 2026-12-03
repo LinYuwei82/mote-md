@@ -12,7 +12,28 @@ namespace {
 // 决策/失败提示的标题与正文（唯一一份，两端共用）
 const char *kCheckFailedTitle = "检查更新失败";
 
+// ISO-8601 UTC，供关于页「最近检查」直接展示。
+std::string iso_utc(std::time_t now)
+{
+    std::tm tm{};
+#if defined(_WIN32)
+    gmtime_s(&tm, &now);
+#else
+    gmtime_r(&now, &tm);
+#endif
+    char buffer[32] = {};
+    std::snprintf(buffer, sizeof(buffer), "%04d-%02d-%02dT%02d:%02d:%02dZ", tm.tm_year + 1900,
+                  tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
+    return buffer;
+}
+
 } // namespace
+
+void UpdateEngine::notify_completion()
+{
+    if (completion_)
+        completion_();
+}
 
 UpdateEngine::UpdateEngine(UpdateEngineConfig config, ManifestFetcher &fetcher,
                            SettingsStore &store, UpdateUi &ui, PlatformInstaller &installer,
@@ -123,15 +144,22 @@ void UpdateEngine::onManifest(int status, const std::string &body, const std::st
     checking_ = false;
     const bool interactive = interactive_;
 
+    const std::time_t now = std::time(nullptr);
     // 检查时间戳在拿到响应后写入（无论成败）：失败也节流，避免断网时每次定时器都打服务器
     store_.setString(update_keys::kLastCheckAt,
-                     std::to_string(static_cast<long long>(std::time(nullptr))));
+                     std::to_string(static_cast<long long>(now)));
+    status_.checked_at = iso_utc(now);
+    status_.error.clear();
+    status_.available_version.clear();
 
     if (!error.empty() || status != 200 || body.empty()) {
         const std::string reason =
             !error.empty() ? error
                            : "服务器返回 HTTP " + std::to_string(status);
+        status_.outcome = UpdateCheckOutcome::Failed;
+        status_.error = reason;
         handleFailure(interactive, reason);
+        notify_completion();
         return;
     }
 
@@ -142,7 +170,11 @@ void UpdateEngine::onManifest(int status, const std::string &body, const std::st
         : verifyUpdateManifestSignature(body, kUpdateManifestPublicKey, &verifyError);
     if (!verified) {
         log("manifest signature invalid: %s", verifyError.c_str());
-        handleFailure(interactive, "更新清单验签失败，已放弃本次更新检查。");
+        const std::string reason = "更新清单验签失败，已放弃本次更新检查。";
+        status_.outcome = UpdateCheckOutcome::Failed;
+        status_.error = reason;
+        handleFailure(interactive, reason);
+        notify_completion();
         return;
     }
 
@@ -150,11 +182,16 @@ void UpdateEngine::onManifest(int status, const std::string &body, const std::st
     std::string parseError;
     if (!parseUpdateManifest(body, config_.platform, manifest, &parseError)) {
         log("manifest invalid: %s", parseError.c_str());
-        handleFailure(interactive, "更新清单格式错误：" + parseError);
+        const std::string reason = "更新清单格式错误：" + parseError;
+        status_.outcome = UpdateCheckOutcome::Failed;
+        status_.error = reason;
+        handleFailure(interactive, reason);
+        notify_completion();
         return;
     }
 
-    handleDecision(interactive, manifest, body, std::time(nullptr));
+    handleDecision(interactive, manifest, body, now);
+    notify_completion();
 }
 
 void UpdateEngine::handleDecision(bool interactive, const UpdateManifest &manifest,
@@ -169,14 +206,21 @@ void UpdateEngine::handleDecision(bool interactive, const UpdateManifest &manife
 
     switch (decision) {
     case UpdateDecision::Invalid:
-        handleFailure(interactive, "更新清单缺少版本号或下载地址。");
+        status_.outcome = UpdateCheckOutcome::Failed;
+        status_.error = "更新清单缺少版本号或下载地址。";
+        handleFailure(interactive, status_.error);
         return;
     case UpdateDecision::UpToDate:
+        status_.outcome = UpdateCheckOutcome::UpToDate;
+        status_.available_version.clear();
         if (interactive)
             ui_.showAlert("已是最新版本",
                           "当前版本 " + config_.current_version + " 已经是最新版本。");
         return;
     case UpdateDecision::UnsupportedSystem: {
+        // 检查本身成功，只是当前系统没有可用更新。
+        status_.outcome = UpdateCheckOutcome::UpToDate;
+        status_.available_version.clear();
         if (!interactive)
             return;
         std::string body = "最新版本 " + manifest.version + " 不支持当前系统。";
@@ -187,6 +231,9 @@ void UpdateEngine::handleDecision(bool interactive, const UpdateManifest &manife
         return;
     }
     case UpdateDecision::RolloutHold:
+        // 灰度未命中：本次没有可用更新。
+        status_.outcome = UpdateCheckOutcome::UpToDate;
+        status_.available_version.clear();
         log("rollout hold: version=%s percent=%d", manifest.version.c_str(),
             manifest.rollout_percent);
         if (interactive)
@@ -194,6 +241,8 @@ void UpdateEngine::handleDecision(bool interactive, const UpdateManifest &manife
                           "新版本 " + manifest.version + " 正在分批推送中，请稍后再试。");
         return;
     case UpdateDecision::Available:
+        status_.outcome = UpdateCheckOutcome::UpdateAvailable;
+        status_.available_version = manifest.version;
         break;
     }
 

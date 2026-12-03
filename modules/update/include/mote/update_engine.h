@@ -17,6 +17,7 @@
 #include <functional>
 #include <string>
 #include <ctime>
+#include <utility>
 
 #include "mote/update.h"
 
@@ -92,6 +93,16 @@ struct UpdateEngineConfig {
     std::function<bool(const std::string &text, std::string *error)> verifier;
 };
 
+// 最近一次检查的结论快照（供关于页等只读展示；不改变更新策略）。
+enum class UpdateCheckOutcome { NotChecked, UpToDate, UpdateAvailable, Failed };
+
+struct UpdateCheckSnapshot {
+    UpdateCheckOutcome outcome = UpdateCheckOutcome::NotChecked;
+    std::string available_version;
+    std::string checked_at;  // ISO-8601 UTC；空表示尚未检查
+    std::string error;       // outcome == Failed 时的原因
+};
+
 // 更新状态机。非线程安全：所有方法（含 onManifest）必须在同一主线程调用。
 // 生命周期必须长于在途 fetch（壳侧用进程级单例即可）。
 class UpdateEngine {
@@ -113,6 +124,14 @@ public:
 
     bool isChecking() const { return checking_; }
 
+    // 最近一次检查结论；主线程读写。
+    const UpdateCheckSnapshot &status() const { return status_; }
+
+    // 每次检查结束（成功、失败或用户处理完提示）后回调；主线程调用。
+    void set_completion(std::function<void()> completion) {
+        completion_ = std::move(completion);
+    }
+
     // 包体大小人性化（引擎统一口径，PromptSpec 已内嵌结果，此函数供测试与复用）
     static std::string formatSize(long long bytes);
 
@@ -133,6 +152,9 @@ private:
     Logger logger_;
     bool checking_ = false;
     bool interactive_ = false; // 当前在途检查的触发来源
+    UpdateCheckSnapshot status_;
+    std::function<void()> completion_;
+    void notify_completion();
 };
 
 } // namespace mote

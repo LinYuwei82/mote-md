@@ -35,6 +35,36 @@ NSString *CanonicalPath(NSString *path)
 
 std::unique_ptr<fns::kernel::Runtime> gRuntime;
 
+// 关于页只读快照：直接映射 Mote 更新引擎的最近一次结论，不触发检查。
+fns::kernel::AboutUpdateStatus CurrentAboutUpdateStatus()
+{
+    fns::kernel::AboutUpdateStatus status;
+    status.current_version = MOTE_VERSION;
+#if defined(MOTE_FENESTRA_UPDATER)
+    const mote::UpdateCheckSnapshot snapshot =
+        [[MoteUpdater sharedUpdater] fenestraUpdateSnapshot];
+    status.last_checked_at = snapshot.checked_at;
+    status.available_version = snapshot.available_version;
+    status.last_error = snapshot.error;
+    status.has_update = snapshot.outcome == mote::UpdateCheckOutcome::UpdateAvailable;
+    switch (snapshot.outcome) {
+    case mote::UpdateCheckOutcome::NotChecked:
+        status.last_result = fns::kernel::UpdateCheckResult::NotChecked;
+        break;
+    case mote::UpdateCheckOutcome::UpToDate:
+        status.last_result = fns::kernel::UpdateCheckResult::UpToDate;
+        break;
+    case mote::UpdateCheckOutcome::UpdateAvailable:
+        status.last_result = fns::kernel::UpdateCheckResult::UpdateAvailable;
+        break;
+    case mote::UpdateCheckOutcome::Failed:
+        status.last_result = fns::kernel::UpdateCheckResult::Failed;
+        break;
+    }
+#endif
+    return status;
+}
+
 } // namespace
 
 // Fenestra 拥有 NSApp.delegate（退出拦截与文件打开都挂在那里），本对象只做
@@ -46,6 +76,7 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
 - (void)performCommandTag:(NSInteger)tag;
 - (MoteFenestraShell *)keyShell;
 - (void)installUpdateMenuItem;
+- (void)showAboutWindow:(id)sender;
 - (MoteFenestraShell *)createShellWithPending:(NSString *)path index:(std::size_t)index;
 - (MoteFenestraShell *)openNewWindowWithPath:(NSString *)path;
 @end
@@ -80,11 +111,8 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
 - (void)bootWithStartupPaths:(NSArray<NSString *> *)paths
 {
     // 菜单：唯一来源 core/command_table，经 Fenestra 的 Menu 模型落到 NSMenu。
+    // NSApp.mainMenu 在首个窗口创建时才安装，因此应用菜单项要等窗口就绪后再插入。
     gRuntime->set_menu_bar(MoteFenestraBuildMenu());
-    MoteFenestraApplyAccelerators(NSApp.mainMenu, MoteFenestraMenuIndex());
-    [self installUpdateMenuItem];
-    if (std::getenv("MOTE_KEYLOG"))
-        MoteFenestraDumpMenu(NSApp.mainMenu);
 
     __unsafe_unretained MoteFenestraAppDelegate *unsafeSelf = self;
     gRuntime->events().subscribe("menu.command", [unsafeSelf](std::string_view payload) {
@@ -135,6 +163,11 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
                 [self openNewWindowWithPath:startup[i]];
         }
     }
+    // 首个窗口创建后主菜单才存在：此时再补应用菜单项并打印，避免被后续重建覆盖。
+    MoteFenestraApplyAccelerators(NSApp.mainMenu, MoteFenestraMenuIndex());
+    [self installUpdateMenuItem];
+    if (std::getenv("MOTE_KEYLOG"))
+        MoteFenestraDumpMenu(NSApp.mainMenu);
 }
 
 - (MoteFenestraShell *)createShellWithPending:(NSString *)path index:(std::size_t)index
@@ -147,6 +180,8 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
         return nil;
     [self.shells addObject:shell];
     [shell show];
+    // 每个新窗口都会经 Fenestra 重建主菜单，这里补回应用菜单项。
+    [self installUpdateMenuItem];
     return shell;
 }
 
@@ -179,20 +214,40 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
     [shell performCommandWithTag:tag];
 }
 
-// 「检查更新…」只在平台层（mac 放应用菜单）。Fenestra 的主菜单首项是应用菜单，
-// 目前只有「退出」，这里把检查更新插到它前面并补一条分隔线。
+// 「关于」与「检查更新…」只在平台层（mac 放应用菜单）。Fenestra 的主菜单首项
+// 是应用菜单，目前只有「退出」，这里把两项插到它前面并补分隔线。
 - (void)installUpdateMenuItem
 {
     NSMenuItem *appItem = NSApp.mainMenu.itemArray.firstObject;
     NSMenu *appMenu = appItem.submenu;
     if (!appMenu)
         return;
+    for (NSMenuItem *existing in appMenu.itemArray) {
+        if ([existing.title isEqualToString:@"关于 Mote"])
+            return;
+    }
+    NSMenuItem *about = [[NSMenuItem alloc] initWithTitle:@"关于 Mote"
+                                                   action:@selector(showAboutWindow:)
+                                            keyEquivalent:@""];
+    about.target = self;
     NSMenuItem *check = [[NSMenuItem alloc] initWithTitle:@"检查更新…"
                                                    action:@selector(checkForUpdatesFromMenu:)
                                             keyEquivalent:@""];
     check.target = [MoteUpdater sharedUpdater];
-    [appMenu insertItem:check atIndex:0];
+    [appMenu insertItem:about atIndex:0];
     [appMenu insertItem:[NSMenuItem separatorItem] atIndex:1];
+    [appMenu insertItem:check atIndex:2];
+    [appMenu insertItem:[NSMenuItem separatorItem] atIndex:3];
+}
+
+// 打开 Fenestra 默认关于页：版本/构建/更新状态/诊断路径 + 应用扩展字段/链接/动作。
+- (void)showAboutWindow:(id)sender
+{
+    (void)sender;
+    if (gRuntime)
+        gRuntime->show_about_window();
+    // 关于页窗口同样会重建主菜单，补回「关于 / 检查更新」。
+    [self installUpdateMenuItem];
 }
 
 #pragma mark - 路由
@@ -293,6 +348,29 @@ int main(int argc, const char *argv[])
         config.window.height = 820;
         // 首窗口先给一个空文档；EditorController 随后用稳定缓存页替换它。
         config.start_html = "<!doctype html><html><body></body></html>";
+
+        // 关于页：只通过 AboutOptions 接入，不写自定义 AboutPage。
+        config.about.app_version = MOTE_VERSION;
+        config.about.build_number = std::to_string(MOTE_BUILD);
+        NSString *logDir = [NSHomeDirectory()
+            stringByAppendingPathComponent:@"Library/Logs/Mote"];
+        config.about.diagnostics_path = logDir.UTF8String ?: "";
+        config.about.brand.product_name = "Mote";
+        config.about.brand.copyright = "© 2026 xiaotu · 小兔在线";
+        config.about.update_status = [] { return CurrentAboutUpdateStatus(); };
+        config.about.extensions.extra_fields = {
+            {"版权", "© 2026 xiaotu · 小兔在线", ""},
+            {"更新通道", "stable", ""},
+            {"安装形态", "Sparkle / DMG", ""},
+        };
+        config.about.extensions.links = {
+            {"官网与下载", "https://dl.xiaotu.online/mote/"},
+        };
+        config.about.extensions.actions = {
+            {"mote.check_updates", "检查更新…", "",
+             [] { [[MoteUpdater sharedUpdater] checkForUpdatesFromMenu:nil]; }},
+        };
+
         // 退出前拦未保存：框架默认流程负责找脏窗口/激活/确认/force 重入，
         // 应用只保留文案覆盖；dirty 判定仍来自 EditorController（经
         // set_window_dirty 推入）。不再用应用委托实现 applicationShouldTerminate。
@@ -315,6 +393,13 @@ int main(int argc, const char *argv[])
         gAppController = delegate;
         [delegate bootWithStartupPaths:
             (argc > 1 ? @[ [NSString stringWithUTF8String:argv[1]] ] : @[])];
+        // 路径一：动作只触发检查；检查结束后应用写回新状态并让框架重渲染。
+        [[MoteUpdater sharedUpdater] setFenestraCheckCompletionHandler:^{
+            if (!gRuntime)
+                return;
+            gRuntime->about().set_update_status(CurrentAboutUpdateStatus());
+            gRuntime->refresh_about_window();
+        }];
         [[MoteUpdater sharedUpdater] start];
         mote::perfMark("fenestra:window_shown");
 

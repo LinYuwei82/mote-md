@@ -295,6 +295,9 @@ std::string ResolveManifestUrl()
     std::unique_ptr<MacUi> _ui;
     std::unique_ptr<MacInstaller> _installer;
     std::unique_ptr<mote::UpdateEngine> _engine;
+#if defined(MOTE_FENESTRA_UPDATER)
+    void (^_fenestraCheckCompletion)(void);
+#endif
 #if MOTE_HAS_SPARKLE
     SPUStandardUpdaterController *_sparkleController;
 #endif
@@ -362,6 +365,14 @@ std::string ResolveManifestUrl()
 #endif
     _engine = std::make_unique<mote::UpdateEngine>(
         std::move(config), *_fetcher, *_store, *_ui, *_installer, EngineLog);
+#if defined(MOTE_FENESTRA_UPDATER)
+    __weak MoteUpdater *weakSelf = self;
+    _engine->set_completion([weakSelf] {
+        MoteUpdater *strong = weakSelf;
+        if (strong && strong->_fenestraCheckCompletion)
+            strong->_fenestraCheckCompletion();
+    });
+#endif
 }
 
 - (void)tick
@@ -380,6 +391,20 @@ std::string ResolveManifestUrl()
         [self buildEngine];
     _engine->checkNow(std::time(nullptr));
 }
+
+#if defined(MOTE_FENESTRA_UPDATER)
+- (mote::UpdateCheckSnapshot)fenestraUpdateSnapshot
+{
+    if (!_engine)
+        return mote::UpdateCheckSnapshot{};
+    return _engine->status();
+}
+
+- (void)setFenestraCheckCompletionHandler:(void (^)(void))handler
+{
+    _fenestraCheckCompletion = [handler copy];
+}
+#endif
 
 #if MOTE_HAS_SPARKLE
 - (SPUStandardUpdaterController *)sparkleController
