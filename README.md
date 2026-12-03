@@ -4,7 +4,7 @@
 
 ## 功能
 
-按当前实际已实现的能力（macOS 与 Windows 旧壳均已实机验收；当前线上两平台均为 1.0.40 / build 37，仍是旧壳；仓库 HEAD 的 macOS 发布链已切到 Fenestra 外壳，Windows Fenestra 目标可构建但尚未进入 CI/默认发布流程；Windows 上快捷键把 `Cmd` 换成 `Ctrl`）：
+按当前实际已实现的能力（macOS 与 Windows 旧壳均已实机验收；当前线上两平台均为 1.0.40 / build 37，仍是旧壳；仓库 HEAD 的 macOS 发布链已切到 Fenestra 外壳，Windows Fenestra 已进入 CI 回归网与发布门禁（`guard --win-update fenestra`），但默认发布仍是旧壳，切换待实机验收；Windows 上快捷键把 `Cmd` 换成 `Ctrl`）：
 
 - **所见即所得块编辑**：正文按空行切块，点击某块即就地显示该块的 Markdown 原文，其余块保持排版效果；离开该块后按原文重新渲染。
 - **上下方向键跨块**：光标在块首/块尾时，`↑`/`↓` 移到相邻块，并按原光标的横向位置落到目标块的首行/末行；块内逐行移动、表格 `Tab` 与 `Shift+方向键` 保持原生行为。
@@ -91,7 +91,7 @@ Fenestra 版之后，才使用上述原生 zip 更新。不要宣称旧版可无
 
 需要 VS2022（C++ 桌面开发）、CMake ≥ 3.25、WebView2 SDK（`WEBVIEW2_SDK`）与 Evergreen Runtime。从零装机的完整步骤（Build Tools 组件 ID、静默安装、各项验证命令）见 [docs/windows-native-build-setup.md](docs/windows-native-build-setup.md)。
 
-仓库另有 `MoteFenestraWin` 目标（`-DMOTE_FENESTRA_SHELL=ON`），也可通过 `package_windows.ps1 -SourceExe MoteFenestraWin.exe` 出包；但 `release-windows.yml` 与默认打包仍构建旧 `Mote.exe`，Fenestra Windows 尚未进入 CI/默认发布流程。
+仓库另有 `MoteFenestraWin` 目标（`-DMOTE_FENESTRA_SHELL=ON`），也可通过 `package_windows.ps1 -SourceExe MoteFenestraWin.exe` 出包；CI 的 `windows-fenestra` job 已把它纳入回归网（跨仓检出 Fenestra、构建 + 三项单测 + 产物冒烟 + `MOTE_BUILD` stamp 断言，见 `ci.yml`）。但 `release-windows.yml` 与默认打包仍构建旧 `Mote.exe`：发布 Fenestra Windows 需显式走 `guard preflight/verify-live --win-update fenestra`（门禁绿色包内 `WebView2Loader.dll` 与壳 EXE 同层随包，guard 1.3.0 起）或 `WIN_UPDATE_MODE=fenestra` / `-WinUpdate fenestra`，默认切换待 Windows 实机验收。
 
 ```bat
 set WEBVIEW2_SDK=C:\dev\webview2sdk\pkg

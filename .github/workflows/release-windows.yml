@@ -8,6 +8,11 @@ name: Windows 发布
 # MOTE_UPDATE_SIGNING_KEY、GITEE_TOKEN（Gitee releases + 附件上传权限）。
 # 注意：发布前先改仓库根 VERSION.txt（必须大于线上版本）；guard 会拒绝版本回退，
 # 安装包 immutable 长缓存，同名覆盖不会生效。
+#
+# 壳形态口径（2026-12-04）：本流水线仍发布旧壳 Mote.exe（线上默认）。Fenestra Windows
+# 已进 ci.yml 的 windows-fenestra 回归网并有 guard --win-update fenestra 产物门禁，
+# 但未做实机验收——切换发布链须先补实机矩阵，再把本流水线的构建目标与
+# WIN_UPDATE_MODE/-WinUpdate 一起翻转，不能只改 guard 参数。
 
 on:
   push:
