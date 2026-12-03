@@ -4,7 +4,7 @@
 
 ## 功能
 
-按当前实际已实现的能力（macOS 与 Windows 原生外壳均已实机验收；当前线上两平台均为 1.0.40 / build 37；Windows 上快捷键把 `Cmd` 换成 `Ctrl`）：
+按当前实际已实现的能力（macOS 与 Windows 旧壳均已实机验收；当前线上两平台均为 1.0.40 / build 37，仍是旧壳；仓库 HEAD 的 macOS 发布链已切到 Fenestra 外壳，Windows Fenestra 目标可构建但尚未进入 CI/默认发布流程；Windows 上快捷键把 `Cmd` 换成 `Ctrl`）：
 
 - **所见即所得块编辑**：正文按空行切块，点击某块即就地显示该块的 Markdown 原文，其余块保持排版效果；离开该块后按原文重新渲染。
 - **上下方向键跨块**：光标在块首/块尾时，`↑`/`↓` 移到相邻块，并按原光标的横向位置落到目标块的首行/末行；块内逐行移动、表格 `Tab` 与 `Shift+方向键` 保持原生行为。
@@ -23,12 +23,12 @@
 - **深色模式**：默认跟随系统外观（macOS 读 `NSApp.effectiveAppearance`，Windows 读注册表 `AppsUseLightTheme` 并响应 `WM_SETTINGCHANGE`），也可用「视图 → 深色模式」(`Cmd+Shift+D`) 手动切换；手动切换后可用「跟随系统外观」交回系统。切换只换配色，不改文档内容、块几何与编辑状态。
 - **链接**：渲染态下 `[文字](地址)` 的文字显示为蓝色带下划线的链接（地址本身仍是零宽标记，不占位、不进入框选复制）；普通点击仍进入编辑态，`Cmd+Click` 才跳转——外部链接交给系统默认浏览器，相对路径的 `.md` 在应用内打开（走未保存确认），文件不存在时弹提示不崩。编辑态显示原始 `[文字](地址)`，复制出去是标准 Markdown。
 - **导出 HTML**：`Option+Cmd+E`（「文件 → 导出 HTML…」）导出单文件自包含 HTML——样式内联、图片转 base64 内嵌、代码高亮与任务复选框状态保留，导出过程不改动原文档与 `dataset.raw`。
-- **导出 PDF**：`Cmd+P`（「文件 → 导出 PDF…」）导出 A4 多页、无页眉页脚；源码模式下禁用。macOS 端按 Typora GitHub 主题的版式对齐（正文 10.33pt、页边距 37.6/45.4pt、表格铺满正文宽、代码块不超过一页时整块保留），已用样张逐页比对；Windows 端走 Chromium `PrintToPdf`，分页由引擎决定，未做逐页像素比对。
-- **在线更新**：启动 10 秒后检查一次，之后每 24 小时一次；macOS 在「Mote → 检查更新…」、Windows 在「文件 → 检查更新…」可随时手动触发。两端共用 `modules/update` 的检测层与 `UpdateEngine`：客户端先用内嵌公钥验证 `manifest.json` 的 Ed25519 签名，再解析清单、比较版本/构建号、按 install_id 灰度与强制策略给出判定（已是最新 / 有新版本 / 当前系统过低 / 本轮灰度未命中），提示文案统一为中文。「发现新版本」弹窗显示版本号、发布时间、包大小，清单带可选 `notes_url` 时追加一行可点击的「查看完整更新说明…」。两端读同一份带签名的 `manifest.json`：macOS 取 `platforms.macos`，用户确认后交给 Sparkle 下载 `artifacts.dmg`、验证 appcast EdDSA 签名并替换重启；若处于 Gatekeeper App Translocation（隔离路径）只读路径，先提示把 Mote 移到「应用程序」再更新。Windows 取 `platforms.windows`，确认后应用内下载更新包，弹窗内显示百分比与「已下载 / 总大小」并可取消，失败自动重试最多 3 次（间隔 2 秒；4xx 与非法地址不重试），下载完用 SHA256 校验——安装版取 `artifacts.setup`（静默安装后自动重启），绿色版取 `artifacts.portable`（校验通过后打开所在文件夹，解压覆盖）。
+- **导出 PDF**：`Cmd+P`（「文件 → 导出 PDF…」）导出 A4 多页、无页眉页脚；源码模式下禁用。旧壳 macOS 按 Typora GitHub 主题的版式对齐（正文 10.33pt、页边距 37.6/45.4pt、表格铺满正文宽、代码块不超过一页时整块保留），已用样张逐页比对；Windows 端走 Chromium `PrintToPdf`，分页由引擎决定，未做逐页像素比对。Fenestra macOS 走框架 `export_pdf`（WebKit 打印），没有复用旧壳的 `pdf_export.mm` 分页拼装，版式与 Typora 样张的逐页对齐尚未验证。
+- **在线更新**：启动 10 秒后检查一次，之后每 24 小时一次；macOS 在「Mote → 检查更新…」、Windows 在「文件 → 检查更新…」可随时手动触发。两端共用 `modules/update` 的检测层与 `UpdateEngine`：客户端先用内嵌公钥验证 `manifest.json` 的 Ed25519 签名，再解析清单、比较版本/构建号、按 install_id 灰度与强制策略给出判定（已是最新 / 有新版本 / 当前系统过低 / 本轮灰度未命中），提示文案统一为中文。「发现新版本」弹窗显示版本号、发布时间、包大小，清单带可选 `notes_url` 时追加一行可点击的「查看完整更新说明…」。两端读同一份带签名的 `manifest.json`：macOS 取 `platforms.macos`——Fenestra 壳在应用内下载 `artifacts.zip`，按清单校验 SHA256/大小后交换 `.app` 并重启（替换前检查未保存文档）；旧 Sparkle 壳取 `artifacts.dmg`，交给 Sparkle 下载并验证 appcast EdDSA 签名后替换重启。若处于 Gatekeeper App Translocation（隔离路径）只读路径，先提示把 Mote 移到「应用程序」再更新。Windows 取 `platforms.windows`，确认后应用内下载更新包，弹窗内显示百分比与「已下载 / 总大小」并可取消，失败自动重试最多 3 次（间隔 2 秒；4xx 与非法地址不重试），下载完用 SHA256 校验——安装版取 `artifacts.setup`（静默安装后自动重启），绿色版取 `artifacts.portable`（校验通过后打开所在文件夹，解压覆盖）。
 - **页面内状态栏**：原生外壳把状态栏画在前端页面底部（`body.platform-mac` / `body.platform-win`），显示打开/保存/导出提示与字数统计。
-- **多窗口与最近打开**：一窗一文档；`Cmd/Ctrl+Shift+N` 新建窗口，外部再次打开文件走新窗口、同路径已打开则聚焦原窗口。每窗口独立撤销栈，关非最后窗口不影响其他窗口。「文件 → 最近打开」列最近 10 条（mac `UserDefaults` / win `HKCU\Software\Mote`），失效路径置灰、可清除。关窗/退出遇未保存修改询问「保存 / 不保存 / 取消」。
+- **多窗口与最近打开**：一窗一文档；`Cmd/Ctrl+Shift+N` 新建窗口，外部再次打开文件走新窗口、同路径已打开则聚焦原窗口。每窗口独立撤销栈，关非最后窗口不影响其他窗口。「文件 → 最近打开」列最近 10 条（mac `UserDefaults` / win `HKCU\Software\Mote`），失效路径置灰、可清除。关窗遇未保存修改询问「保存 / 不保存 / 取消」；Fenestra macOS 的应用退出确认由框架 `quit_guard` 提供，只给「退出 / 取消」，需要保存请先在窗口内保存或关窗。
 - **Windows 文件关联**（1.0.40）：安装器只登记 ProgID `Mote.md` 与 `.md` 的「打开方式」列表，不静默改写系统默认程序；首次启动（或 `.md` 仍未指向 Mote）时提示一次并打开系统「默认应用」，由用户手动选择。
-- **关于 Mote**：macOS 在「Mote → 关于 Mote」、Windows 在「文件 → 关于 Mote…」，双平台同版式自定义对话框（图标、版本号、版权、官网链接、检查更新入口）。
+- **关于 Mote**：macOS 在「Mote → 关于 Mote」、Windows 在「文件 → 关于 Mote…」。旧壳双平台用同版式自定义对话框（图标、版本号、版权、官网链接、检查更新入口）；Fenestra macOS 改用框架关于页（同样展示版本/构建/更新状态/官网链接，并保留「检查更新…」），Fenestra Windows 复用旧壳的 `about_dialog`。
 - **目录手型光标**：鼠标移到目录栏（条目文字行、行间空隙、栏内空白）都是系统手型指针，避免移动时手型闪烁；折叠按钮与滚动条保留自身光标语义。
 
 ## 构建与运行（macOS）
@@ -44,7 +44,7 @@
 ```bash
 cmake -S native --preset macos-release
 cmake --build build/release
-ctest --test-dir build/release                   # core 单测，无需 GUI
+ctest --test-dir build/release                   # core + win_encoding 单测，无需 GUI
 
 open build/release/Mote.app                      # 或直接运行
 ./build/release/Mote.app/Contents/MacOS/Mote 文档.md
@@ -59,6 +59,8 @@ cmake -S native -B build/fenestra -G Ninja \
 cmake --build build/fenestra --target MoteFenestra
 open build/fenestra/MoteFenestra.app
 ```
+
+Fenestra 构建的 `ctest` 为 3 项（另有 `update_fenestra_tests`；仅 `MOTE_FENESTRA_SHELL=ON` 时加入）。
 
 Fenestra 发布打包（Developer ID 签名 + 公证 + DMG + 自动更新 zip）：
 
@@ -89,12 +91,14 @@ zip 更新。不要宣称旧版可无感迁移。
 
 需要 VS2022（C++ 桌面开发）、CMake ≥ 3.25、WebView2 SDK（`WEBVIEW2_SDK`）与 Evergreen Runtime。从零装机的完整步骤（Build Tools 组件 ID、静默安装、各项验证命令）见 [docs/windows-native-build-setup.md](docs/windows-native-build-setup.md)。
 
+仓库另有 `MoteFenestraWin` 目标（`-DMOTE_FENESTRA_SHELL=ON`），也可通过 `package_windows.ps1 -SourceExe MoteFenestraWin.exe` 出包；但 `release-windows.yml` 与默认打包仍构建旧 `Mote.exe`，Fenestra Windows 尚未进入 CI/默认发布流程。
+
 ```bat
 set WEBVIEW2_SDK=C:\dev\webview2sdk\pkg
 :: 在 "x64 Native Tools Command Prompt for VS 2022" 里执行，保证 cl.exe 在 PATH
 cmake -S native --preset windows-release
 cmake --build build/windows
-ctest --test-dir build/windows                     :: core 单测，无需 -C
+ctest --test-dir build/windows                     :: core + win_encoding 单测，无需 -C
 ```
 
 Ninja 是单配置生成器：产物直接在 `build/windows\`，没有 Debug/Release 子目录，`ctest` 也不需要 `-C`。若坚持用 Visual Studio 生成器，工程已收敛为单一配置——`cmake -S native -B build/windows-vs -A x64` 只会生成 Release（Debug 等多余配置不出现），命令需带 `--config Release` / `ctest -C Release`；要换配置用 `-DMOTE_BUILD_CONFIG=Debug`。
@@ -218,7 +222,7 @@ macOS 用 `Cmd`；Windows 把 `Cmd` 换成 `Ctrl`（`Option` 换成 `Alt`）。
 ## 已知限制
 
 - **仅 arm64**：macOS 包只含 arm64 切片，Intel Mac 需自行重新构建。
-- **发布包需 Developer ID + 公证**：`package_macos.sh` 把签名证书与 notarytool 凭据作为硬性前提，不满足直接失败；已删除 `--skip-sign` / `--skip-notarize` 旁路参数。
+- **发布包需 Developer ID + 公证**：`package_macos.sh` 与 `package_fenestra_macos.sh` 都把签名证书与 notarytool 凭据作为硬性前提，不满足直接失败；已删除 `--skip-sign` / `--skip-notarize` 旁路参数。
 - **当前 macOS 更新信任链**：manifest 由内嵌 Ed25519 公钥验签，zip 另按清单 SHA256/大小校验；Developer ID 与公证仍是发布门禁。旧壳 Sparkle EdDSA 仅用于历史回滚。
 - **macOS 包只依赖系统框架与 Fenestra 静态链接**：Fenestra 包不得携带 Sparkle.framework；WebKit 由系统提供。体积以当次同架构、同压缩方式实测为准，不沿用早期估计。
 - **源码模式无语法高亮**：`Cmd+E` 下是纯文本编辑区。
@@ -226,8 +230,8 @@ macOS 用 `Cmd`；Windows 把 `Cmd` 换成 `Ctrl`（`Option` 换成 `Alt`）。
 - **深色模式只覆盖正文区域**：网页侧（正文、标题、引用、表格、行内代码、代码块与语法高亮、目录、查找高亮、斜杠浮层）全部跟随主题；状态栏在深色下单独上色。菜单栏仍是系统原生外观，不随文档主题变化。
 - **链接跳转**：`Cmd+Click` 外部链接（http/https/mailto）与相对路径的 `.md`；**锚点链接**（`#标题`）按 GitHub 风格的 slug 在文档内跳转（中文保留、去标点、空格转 `-`，重名标题依次加 `-1`、`-2`），未命中时状态栏提示「未找到对应标题」；**图片**按 `img` 渲染，没有 `<a>` 包裹，`Cmd+Click` 不触发任何跳转（相对路径图片仍按文档目录正常显示与导出内嵌）。
 - **导出 HTML 是「网页快照」**：单文件、无外部依赖、无脚本；导出后不提供任何交互（链接仍可点，但任务复选框是静态图形）。
-- **导出能力两端已实现**：macOS 与 Windows 的 PDF、HTML 导出均已实现并验收；macOS 的 PDF 按 Typora 样张对齐版式与分页（表格铺满正文宽、代码块不跨页），Windows 的分页切点由 Chromium 决定。
-- **更新链路的已知边界**：`0.3.5` 启动即崩，只能手动重新下载新版本；当前线上 macOS 与 Windows 均为 1.0.40（`build` = 37，tag `mote-v1.0.40+37`），同一 semver 的双平台构建号必须相同；`0.3.10` 与 `1.0.3`–`1.0.32` 的 OSS 包已清理（1.0.32 全套归档在 GitHub Release `v1.0.32+29`），升级路径不再逐一冒烟；**1.0.4 的 macOS 包曾因缺 Sparkle.framework（DMG 750 KB）导致应用内更新退回浏览器下载**，该残缺包已从 OSS 删除，且 `MOTE_RELEASE_BUILD=ON` + 打包/发布脚本多层门禁硬拦截缺 framework 的产物，后续不会再出现同类包；干净状态与带 quarantine 的首次安装已在 macOS 手工验证，但尚无自动化覆盖，断网/下载中断仍未验证（Windows 现在会对可重试错误自动重试 3 次）；Windows 安装版静默安装并自动重启，绿色版下载校验后提示、自动退出并打开所在目录，由用户解压覆盖。
+- **导出能力两端已实现**：macOS 与 Windows 的 PDF、HTML 导出均已实现并验收；旧壳 macOS 的 PDF 按 Typora 样张对齐版式与分页（表格铺满正文宽、代码块不跨页），Windows 的分页切点由 Chromium 决定；Fenestra macOS 改用框架 `export_pdf`，尚未做 Typora 样张逐页比对。
+- **更新链路的已知边界**：`0.3.5` 启动即崩，只能手动重新下载新版本；当前线上 macOS 与 Windows 均为 1.0.40（`build` = 37，tag `mote-v1.0.40+37`），同一 semver 的双平台构建号必须相同；`0.3.10` 与 `1.0.3`–`1.0.32` 的 OSS 包已清理（1.0.32 全套归档在 GitHub Release `v1.0.32+29`），升级路径不再逐一冒烟；**1.0.4 的 macOS 包曾因缺 Sparkle.framework（DMG 750 KB）导致应用内更新退回浏览器下载**，该残缺包已从 OSS 删除，且旧壳 `MOTE_RELEASE_BUILD=ON` + `package_macos.sh` 多层门禁硬拦截缺 framework 的产物；Fenestra 链走另一套门禁（拒绝 Sparkle，要求 zip/dmg 与 manifest 摘要一致）；干净状态与带 quarantine 的首次安装已在 macOS 手工验证，但尚无自动化覆盖，断网/下载中断仍未验证（Windows 现在会对可重试错误自动重试 3 次）；Windows 安装版静默安装并自动重启，绿色版下载校验后提示、自动退出并打开所在目录，由用户解压覆盖。
 - **OSS 已迁至深圳**：2026-11-26 备案通过后从香港迁到华南1（深圳）桶 `xiaotu-update-sz`，`dl.xiaotu.online` 域名与对象键不变，已安装客户端无需改动；旧香港桶已清空删除。
 - **任务复选框的复制**：复制处理器剔除隐藏标记；脚本用 `DataTransfer` 走产品同一条 `copy` 处理逻辑验证，真实 `Cmd+C` 写入系统剪贴板的最终结果仍需人工确认。
 - 目录在源码模式下隐藏；正在编辑的块在重排前标题高亮可能滞后一帧。
@@ -236,6 +240,7 @@ macOS 用 `Cmd`；Windows 把 `Cmd` 换成 `Ctrl`（`Option` 换成 `Alt`）。
 
 ```
 native/CMakeLists.txt    原生构建入口：读仓库根 VERSION.txt 的版本号，按平台生成 target
+native/tests/            无窗口单测（core_tests、win_encoding_tests；Fenestra 构建另含 update_fenestra_tests）
 core/                    无平台 API 的共享核心
   json / base64 / paths  协议解析、图片解码、路径与 file:// 目录
   js_bridge              外壳 → 页面的脚本片段
@@ -244,9 +249,12 @@ core/                    无平台 API 的共享核心
   command_table          菜单唯一来源
   inject_chunks          大文档分片切分（UTF-8 安全）
 modules/update/          更新清单解析、版本比较与升级判定（两端共用，不碰网络）
+modules/update-fenestra/ Fenestra macOS 更新桥接：下载、验签、zip 校验、.app 交换（旧壳不链接）
 modules/win_encoding/    UTF-8 ↔ wide / 路径 / 控制台代码页（POSIX 有等价实现，实际 Windows 使用）
-shell/mac/               AppKit + WKWebView：窗口、菜单、对话框、PDF/HTML、拖放、更新检查
-shell/win/               Win32 + WebView2：窗口、菜单、对话框、拖放、PDF/HTML、更新检查
+shell/mac/               旧壳（线上 1.0.40）：AppKit + WKWebView，窗口、菜单、对话框、PDF/HTML、拖放、Sparkle 更新检查
+shell/win/               旧壳（线上 1.0.40）：Win32 + WebView2，窗口、菜单、对话框、拖放、PDF/HTML、应用内更新
+shell/fenestra_mac/      Fenestra 壳（当前 macOS 发布链）：框架窗口/菜单/关于页 + zip 原生更新
+shell/fenestra_win/      Fenestra 壳（可构建，未进入发布）：框架窗口/菜单/关于对话框
 resources/
   web/                   前端资源（editor.html / mermaid.min.js；editor.js / editor.css 为构建产物）
   web/src/               前端 JS 源码分片（唯一源码；构建期按 editor.manifest.json 拼成 editor.js）
@@ -259,11 +267,13 @@ resources/
 packaging/               Inno Setup 配置、公证 entitlements、nginx 与证书续期脚本
 tools/release/           发布脚本：清单生成与签名、双平台发布、官网同步、guard 校验
 tools/editor/            前端分片拼接（split_editor.py）与纯函数/事件级测试
-tools/package/           双平台打包脚本（macOS 签名/公证/DMG、Windows 绿色包）
+tools/package/           双平台打包脚本（macOS 签名/公证/DMG、Windows 绿色包；含 Fenestra macOS）
+tools/dev/               Fenestra 开发态 Vite/IPC 适配
 icon-design/             应用图标设计稿与导出脚本（fonts/ 与 __pycache__/ 不入库）
 docs/                    架构、设计与验收文档
 screenshots/             文档引用的截图
 VERSION.txt              版本号唯一来源（单行 x.y.z）
+package.json / vite.config.mjs  Fenestra 开发态前端构建与 dev server 配置（发布产物仍由 CMake 拼装）
 ```
 
 > 官网静态站已拆到独立仓库 **site**（默认与 mote 同级）；mote 的 `tools/release/deploy_site.sh`、`publish_site_oss.sh` 与 `tools/render_download.py` 通过 `SITE_DIR` / `MOTE_SITE_DIR`（默认 `../site`）读取它。
@@ -271,6 +281,8 @@ VERSION.txt              版本号唯一来源（单行 x.y.z）
 ## 文档
 
 - [docs/技术方案.md](docs/技术方案.md)：当前实际架构、在线更新方案、方案 A/B 取舍与实施状态
+- [docs/DECISIONS.md](docs/DECISIONS.md)：接手先读的决策记录、硬约束与 Fenestra 迁移快照
+- [docs/Mote-重构前体检-结论.md](docs/Mote-重构前体检-结论.md)：重构前代码体检（基线 `9bc20b6`，已落后，重复代码行数与估时需重跑）
 - [docs/Mote-用户手册.md](docs/Mote-用户手册.md)：面向使用者的完整手册（20 章，`packaging/tools/make_user_manual.py` 生成 PDF）
 - [docs/发布工作流.md](docs/发布工作流.md)：从打包到 OSS 上线、补发说明页、凭据位置与验收命令
 - [docs/OSS-发布布局.md](docs/OSS-发布布局.md)：三个产品在 OSS 上的对象布局、缓存策略与体积

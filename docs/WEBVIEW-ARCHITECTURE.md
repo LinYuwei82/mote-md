@@ -2,8 +2,9 @@
 
 > 历史归档：命令与路径可能已过时，勿照做。
 >
-> **当前实现**：`shell/mac/`（AppKit + WKWebView）与 `shell/win/`（Win32 + WebView2），
-> 共享核心在 `core/`；构建走 `native/CMakePresets.json` 的 `macos-release` / `windows-release`。
+> **当前实现**：旧壳 `shell/mac/`（AppKit + WKWebView）与 `shell/win/`（Win32 + WebView2）仍是线上 1.0.40；
+> 仓库另有 Fenestra 壳 `shell/fenestra_mac/`（当前 macOS 发布链）与 `shell/fenestra_win/`（可构建、未发布）。
+> 共享核心在 `core/`；构建走 `native/CMakePresets.json` 的 `macos-release` / `windows-release`，Fenestra 走 `-DMOTE_FENESTRA_SHELL=ON`。
 > 分层与职责以 [技术方案](技术方案.md) 第 2、3 节为准。
 >
 > **历史说明（2026-11-19）**：本文写于 Qt 外壳时代，文中的 `src/webview.h`、

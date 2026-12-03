@@ -6,7 +6,8 @@ Markdown 查看/编辑桌面程序，不链接 Qt。
 
 | 平台 | 状态 | 产物 |
 | --- | --- | --- |
-| macOS（本机，已执行） | 已完成并验证 | `dist/Mote-macOS-native.zip`（内含 `.app`）、`dist/Mote-macOS-native-<版本>.dmg` |
+| macOS 旧壳（本机，已执行） | 已完成并验证 | `dist/Mote-macOS-native.zip`（内含 `.app`）、`dist/Mote-macOS-native-<版本>.dmg` |
+| macOS Fenestra（当前发布链） | 已完成并验证 | `dist/Mote-Fenestra-macOS-native-<版本>.dmg`、同名 `.zip`（顶层仅 `MoteFenestra.app`） |
 | Windows（由 Windows 机器执行） | 已构建并校验，本机未复现 | `dist/Mote-Windows.zip` |
 
 > 本机为 macOS，Windows 产物由 Windows 机器按第 6 节的脚本构建并校验，
@@ -49,6 +50,17 @@ bash tools/package/package_macos.sh --dmg    # 额外产出一个拖拽安装式
 7. 带 `--dmg` 时，再组装一个只含 `Mote.app` 与 `Applications` 替身的暂存目录，
    用 `hdiutil create -format UDZO -fs HFS+` 打成 `Mote-macOS-native-<版本>.dmg`。
 
+当前 macOS 发布链已切 Fenestra，使用另一个脚本（需要本机 Fenestra 仓库）：
+
+```bash
+MOTE_FENESTRA_ROOT=/path/to/fenestra bash tools/package/package_fenestra_macos.sh
+# 产物：dist/Mote-Fenestra-macOS-native-<版本>.dmg
+#       dist/Mote-Fenestra-macOS-native-<版本>.zip（顶层仅 MoteFenestra.app）
+```
+
+该脚本同样要求 Developer ID + notarytool，额外拒绝 Sparkle.framework / `SUFeedURL` /
+`SUPublicEDKey`，并在 stapling 后生成 zip。旧 `package_macos.sh` 仅保留为 Sparkle 回滚 target。
+
 ### 1.3 产物
 
 ```
@@ -68,9 +80,10 @@ dist/Mote-macOS-native-<版本>.dmg
     └── Applications -> /Applications          # 拖进去即安装
 ```
 
-- 当前体积（1.0.35 实测）：带 `Sparkle.framework` 时 `.app` 约 7.8 MB、DMG 约 3.2 MB
-  （3,218,190 字节）；缺 framework 时 `.app` 约 2 MB、DMG 约 750 KB（1.0.4 历史残缺包：应用内更新退回浏览器下载）。
-  打包前请把 framework 放到 `resources/`，否则 CMake 只警告并继续构建。
+- 当前旧壳体积（1.0.40 实测）：带 `Sparkle.framework` 时 `.app` 约 7.8 MB、DMG 3,219,950 字节；
+  缺 framework 时 `.app` 约 2 MB、DMG 约 750 KB（1.0.4 历史残缺包：应用内更新退回浏览器下载）。
+  打包前请把 framework 放到 `resources/`，否则旧壳 `MOTE_RELEASE_BUILD=ON` 构建会失败。
+  Fenestra 包体积未沿用这组数字，以 `package_fenestra_macos.sh` 当次产物为准。
 - 可执行文件架构：`arm64`（Apple Silicon 原生，Intel 机器不可直接运行）
 - Bundle ID：`com.mote.Mote`
 - 版本号读自仓库根 `VERSION.txt`，由 CMake 填进 `Info.plist`
@@ -114,9 +127,10 @@ dist/Mote-macOS-native-<版本>.dmg
 
 ### 1.5 macOS 使用注意事项
 
-- **首次打开**：Ad-hoc 签名未做公证。若 zip / dmg 是通过网络（浏览器/AirDrop）传到别的机器，
-  Gatekeeper 会提示「无法验证开发者」，此时右键 →「打开」即可；或执行：
-  `xattr -dr com.apple.quarantine /path/to/Mote.app`（DMG 分发见 1.14）
+- **首次打开**：1.0.6 起发布包使用 Developer ID 签名 + Apple 公证 + stapler，正常双击即可。
+  当前 `package_macos.sh` 与 `package_fenestra_macos.sh` 都把证书与 notarytool 凭据作为硬性前提，
+  没有 `--skip-sign` / `--skip-notarize` 旁路。仅早期 ad-hoc 历史包仍可能需要右键「打开」或：
+  `xattr -dr com.apple.quarantine /path/to/Mote.app`（DMG 分发见 1.14）。
 - **文件与文件夹权限**：打开位于「文稿」「桌面」「下载」等受保护目录中的 md 时，
   macOS 可能弹一次「想访问…文件夹」的授权框，允许即可（系统行为，与程序无关）。
 - **架构**：仅 arm64。要支持 Intel Mac，需要在 Intel 机器或 `arch -x86_64` 环境下
@@ -765,9 +779,8 @@ Compress-Archive -Path dist\Mote-Windows -DestinationPath dist\Mote-Windows.zip 
 1. **Windows 包未在本机复现**：本机是 macOS，没有 MSVC，
    无法交叉编译。产物已由 Windows 机器按第 2 节脚本构建并校验，本机未重复构建。
 2. **仅 arm64 架构**：macOS 包只包含 arm64 切片，Intel Mac 需要重新构建。
-3. **未做 Apple 公证（notarization）**：没有 Developer ID 证书时只有 Ad-hoc 签名，
-   从网络下载的 zip / dmg 首次打开可能被 Gatekeeper 拦截，需要右键「打开」或去掉
-   quarantine 属性（见 1.14 的历史记录）。
+3. **Fenestra 包体积与 PDF 版式未复核**：Fenestra 包体积以 `package_fenestra_macos.sh`
+   当次产物为准；Fenestra macOS 的 PDF 走框架 `export_pdf`，未按旧壳 Typora 样张逐页比对。
 4. **拖拽打开**：功能已实现（`dragEnterEvent`/`dropEvent`），但当前环境无法用自动化
    模拟真实的 Finder 拖放；其余打开方式（文件对话框、命令行传入路径）已实际验证。
 5. **导出 PDF（已解决）**：本批次曾判定不提供——`WKPDFConfiguration`（`createPDFWithConfiguration:`）
@@ -779,6 +792,8 @@ Compress-Archive -Path dist\Mote-Windows -DestinationPath dist\Mote-Windows.zip 
 6. **链接的复制验证方式**：`Cmd+A`/`Cmd+C` 在 WKWebView 外壳里不会产生选区（历史遗留），
    因此链接的「复制出标准 Markdown」走产品自身的 `copy` 处理器 + 合成 `DataTransfer` 读取
    `text/plain` 验证；真实 `Cmd+C` 写入系统剪贴板的最终结果仍需人工确认。
+
+> Apple 公证自 1.0.6 起已接入，1.4–1.14 的 Ad-hoc 记录只作历史，不代表当前发布包。
 
 ---
 

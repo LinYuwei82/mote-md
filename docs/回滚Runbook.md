@@ -31,11 +31,10 @@ KEY=~/.config/mote-updates/ed25519_seed.b64
 curl -fsSL https://dl.xiaotu.online/$PRODUCT_DIR/updates/stable/manifest.json \
   -o /tmp/manifest-live.json
 
-# ② 改 notes_url（resign 只重签，刷新 updated_at）
+# ② 改 notes_url（resign 只重签，刷新 updated_at；默认同时写 macos / windows 两段）
 python3 tools/release/manifest_v2.py resign --manifest /tmp/manifest-live.json \
   --key $KEY \
-  --notes-url https://dl.xiaotu.online/$PRODUCT_DIR/release-notes-1.0.4.html \
-  --notes-url-win https://dl.xiaotu.online/$PRODUCT_DIR/release-notes-1.0.4.html
+  --notes-url https://dl.xiaotu.online/$PRODUCT_DIR/release-notes-1.0.4.html
 
 # ③ 自验签
 python3 tools/release/manifest_v2.py verify --manifest /tmp/manifest-live.json \
@@ -90,7 +89,7 @@ python3 tools/release/manifest_v2.py resign --manifest /tmp/manifest-live.json \
 
 ## 场景二：安装包残缺 / 有 bug（清单没问题，但产物本身有问题）
 
-**症状：** 下载后的 DMG 打不开、EXE 被杀毒误报、Sparkle.framework 不在位（见 mote 1.0.4）。
+**症状：** 下载后的 DMG 打不开、EXE 被杀毒误报、旧壳 Sparkle.framework 不在位（见 mote 1.0.4），或 Fenestra zip 顶层不是唯一的 `MoteFenestra.app`。
 
 **判断：** 同版本重发（修复产物内容）vs 升版本号（正常发版）
 
@@ -105,10 +104,13 @@ bash tools/release/publish_macos.sh
 # 或（Windows）
 bash tools/release/publish_windows.sh
 
-# ③ 线上 SHA256 必须变化（guard verify-live 会校验）
+# ③ 线上 SHA256 必须变化（guard verify-live 会校验；Fenestra 同时验 dmg + app zip）
 python3 tools/release/guard.py verify-live \
-  --product mote --kind mac --file dist/Mote-macOS-native-1.0.4.dmg \
-  --name mote-1.0.4-macos-arm64.dmg
+  --product mote --kind mac --mac-update fenestra \
+  --file dist/Mote-Fenestra-macOS-native-<版本>.dmg \
+  --zip dist/Mote-Fenestra-macOS-native-<版本>.zip \
+  --name mote-<版本>-macos-arm64.dmg --zip-name mote-<版本>-macos-arm64.zip
+# 旧壳回滚则去掉 --mac-update fenestra，并改用 dist/Mote-macOS-native-<版本>.dmg
 ```
 
 ### 2b. 升版本号（推荐）
@@ -123,6 +125,7 @@ python3 tools/release/guard.py verify-live \
 
 ```bash
 PRODUCT=mote
+PRODUCT_DIR=mote
 KEY=~/.config/mote-updates/ed25519_seed.b64
 
 # ① 找到上一版本清单（本地 dist/rollback/ 归档，或从旧 tag 恢复）

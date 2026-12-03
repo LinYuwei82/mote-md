@@ -104,7 +104,7 @@
 
 ### 3.3 artifacts
 
-key 枚举：`dmg`（macOS 安装包）/ `setup`（Windows 安装版）/ `portable`（Windows 绿色包）。
+key 枚举：`dmg`（macOS 安装包）/ `zip`（macOS app 包，Fenestra 自动交换用）/ `setup`（Windows 安装版）/ `portable`（Windows 绿色包）。
 每个产物结构统一：
 
 | 字段 | 类型 | 必填 | 说明 |
@@ -113,7 +113,7 @@ key 枚举：`dmg`（macOS 安装包）/ `setup`（Windows 安装版）/ `portab
 | `size` | int | 是 | 字节数 |
 | `sha256` | string | 是 | 小写十六进制 |
 
-必填规则：`macos.artifacts` 至少含 `dmg`；`windows.artifacts` 至少含 `setup` 或 `portable`。
+必填规则：`macos.artifacts` 至少含 `dmg` 或 `zip`（Fenestra 发布同时写两者：`zip` 供自动交换，`dmg` 供手动下载/旧壳回滚）；`windows.artifacts` 至少含 `setup` 或 `portable`。
 客户端遇到未知的 artifacts key / 未知字段一律忽略，保证未来可扩展。
 
 ### 3.4 构建号一致性（两端必读）
@@ -122,7 +122,7 @@ key 枚举：`dmg`（macOS 安装包）/ `setup`（Windows 安装版）/ `portab
 
 | 产品 | 整数宏（CMake configure 直接注入，写进 CMakeCache） | 字符串宏（壳源码拼接 BUILD_STR 用） | 壳源码 BUILD_STR 位置 |
 |---|---|---|---|
-| Mote | `-DMOTE_BUILD=<build>` | `-DMOTE_BUILD_STR="<build>"`（`native/CMakeLists.txt` 一处注入） | `shell/win/updater_win.cpp`：`constexpr kBuildStamp[] = "MOTE_BUILD=" MOTE_BUILD_STR` |
+| Mote | `-DMOTE_BUILD=<build>` | `-DMOTE_BUILD_STR="<build>"`（`native/CMakeLists.txt` 由 `MOTE_BUILD` 派生，命令行只传 `MOTE_BUILD`） | `shell/win/updater_win.cpp`：`extern "C" const char kMoteBuildStamp[] = "MOTE_BUILD=" MOTE_BUILD_STR` |
 | 小兔 | `-DXIAOTU_BUILD=<build>` | `-DXIAOTU_BUILD_STR="<build>"`（顶层只校验，实际注入分散在 `shell/win/CMakeLists.txt` 给 updater、`core/CMakeLists.txt` 给 core） | `shell/win/updater_win.cpp`：`constexpr kBuildStamp[] = "XIAOTU_BUILD=" XIAOTU_BUILD_STR` |
 | DevCard | `-DDEVCARD_BUILD=<build>`（函数注入） | `-DDEVCARD_BUILD_STR="<build>"`（`cmake/devcard_version.cmake` 的 `devcard_add_build_stamp(target)` 函数同时注入双宏） | `shell/win/main.cpp`：`constexpr kBuildStamp[] = "DEVCARD_BUILD=" DEVCARD_BUILD_STR` |
 
@@ -258,15 +258,18 @@ DevCard Windows 发版前验证工具：`dev_card_cpp/tools/release/verify_build
    - 正式发布的 `build` 取本项目根 `BUILD.txt`（tag 形如 `mote-v1.0.40+37`）；清单 `build` 必须与安装包内编译值逐位相同，否则同版本会反复提示，见 3.4。
    - 同版本重发靠递增 `build` 让客户端感知；需要改变产品版本时仍要递增 `version`。
 3. 产物选择：Windows 安装版读 `artifacts.setup`，绿色包读 `artifacts.portable`；
-   macOS 读 `artifacts.dmg`。
+   Fenestra macOS 读 `artifacts.zip`（顶层仅 `MoteFenestra.app`），旧 Sparkle macOS 读 `artifacts.dmg`。
 4. 校验顺序：
    - 两端都在拿到清单后**先验 `signature`**，失败直接放弃（不比较版本、不下载）。
    - Windows：下载完成后校验 `artifacts.*.sha256` 与 size，两者都过才安装。
-   - macOS：manifest 的 `sha256` 只用于自研预下载；最终安装由 Sparkle 按
+   - Fenestra macOS：下载 app zip 后校验 `artifacts.zip.sha256` 与 size，通过后交换 `.app` 并重启。
+   - 旧 Sparkle macOS：manifest 的 `sha256` 只用于自研预下载；最终安装由 Sparkle 按
      `appcast.xml` **重新下载**并验证其中的 EdDSA 签名，不以 manifest 的 sha256
      作为安装前校验。
 5. `rollout_percent` / `mandatory` 的消费口径见 6.1（灰度分桶）与 6.2（强制更新），
    schema 层面三家一致。
+
+> Fenestra macOS 在 `modules/update` 的判定之上，由 `modules/update-fenestra` 完成 keyring 选钥、下载、zip SHA256/大小校验与 `.app` 交换；清单字段与解析规则不变。旧 Shell 的 Sparkle 安装路径仍读 `artifacts.dmg`。
 
 ### 6.1 灰度分桶算法（唯一口径）
 
