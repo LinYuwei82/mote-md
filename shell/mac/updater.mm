@@ -3,13 +3,16 @@
 // macOS 更新适配器：只实现「网络 / 持久化 / 原生弹窗 / 安装入口」四件事，
 // 状态机（时机、节流、验签→解析→判定、跳过规则、文案）全部在 mote::UpdateEngine，
 // 与 Windows 共用同一份，见 modules/update/include/mote/update_engine.h。
-// 旧 Mote 壳由 Sparkle 安装；MoteFenestra 不链接 Sparkle，确认后打开 DMG 手动安装。
+// 旧 Mote 壳由 Sparkle 安装；MoteFenestra 不链接 Sparkle，使用 v2 zip 与
+// Fenestra ApplyStrategy 交换 .app 后重启。
 
 #include "mote/update_engine.h"
 
 #if defined(MOTE_FENESTRA_UPDATER)
+#include "fns/updater/apply.h"
 #include "fns/updater/http.h"
 #include "fns/updater/keyring.h"
+#include "fns/updater/updater.h"
 #include "mote/update_fenestra.h"
 #ifndef MOTE_UPDATE_MANIFEST_URL
 #define MOTE_UPDATE_MANIFEST_URL \
@@ -17,9 +20,11 @@
 #endif
 #endif
 
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <utility>
@@ -88,8 +93,184 @@ std::string UpdateErrorText(fns::updater::UpdateError code)
         return "服务器返回非 200 状态";
     case fns::updater::UpdateError::UnsupportedPlatform:
         return "当前平台没有可用的网络实现";
+    case fns::updater::UpdateError::HashMismatch:
+        return "更新包 SHA256 校验失败，已放弃安装";
+    case fns::updater::UpdateError::SizeMismatch:
+        return "更新包大小与清单不一致，已放弃安装";
+    case fns::updater::UpdateError::IoError:
+        return "无法写入或替换更新文件";
+    case fns::updater::UpdateError::ApplyUnsupported:
+        return "当前运行位置不允许替换应用";
+    case fns::updater::UpdateError::Cancelled:
+        return "更新已取消";
     default:
-        return "拉取更新清单失败";
+        return "拉取或下载更新失败";
+    }
+}
+
+bool VerifyManifestForInstall(const std::string &manifestText, std::string *error)
+{
+    static const fns::updater::Keyring keyring = mote::makeUpdateKeyring();
+    return mote::verifyUpdateManifestSignatureWithKeyring(manifestText, keyring, error);
+}
+
+bool HasUnsavedDocuments()
+{
+    for (NSWindow *window in NSApp.windows) {
+        if (window.documentEdited)
+            return true;
+    }
+    return false;
+}
+
+void ShowFenestraUpdateError(const std::string &title, const std::string &body)
+{
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = ToStr(title);
+    alert.informativeText = ToStr(body);
+    [alert addButtonWithTitle:@"好"];
+    [NSApp activateIgnoringOtherApps:YES];
+    [alert runModal];
+}
+
+struct MacDownloadState {
+    std::atomic<long long> written{0};
+    std::atomic<long long> expected{0};
+    std::atomic<bool> finished{false};
+};
+
+void RunDownloadProgressDialog(fns::updater::AsyncDownload *task, MacDownloadState *state)
+{
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"正在下载 Mote 更新…";
+    alert.informativeText = @"下载完成后将校验并自动替换、重启 Mote。";
+    [alert addButtonWithTitle:@"取消"];
+
+    NSProgressIndicator *bar = [[NSProgressIndicator alloc] initWithFrame:NSMakeRect(0, 0, 280, 18)];
+    bar.minValue = 0;
+    bar.maxValue = 100;
+    bar.indeterminate = state->expected.load() <= 0;
+    if (bar.indeterminate)
+        [bar startAnimation:nil];
+    alert.accessoryView = bar;
+    [NSApp activateIgnoringOtherApps:YES];
+
+    NSTimer *timer = [NSTimer timerWithTimeInterval:0.1 repeats:YES block:^(NSTimer *) {
+        const long long expected = state->expected.load();
+        if (expected > 0 && bar.indeterminate) {
+            [bar stopAnimation:nil];
+            bar.indeterminate = NO;
+        }
+        if (expected > 0) {
+            bar.doubleValue = MIN(100.0, state->written.load() * 100.0 / expected);
+            alert.informativeText = [NSString stringWithFormat:@"已下载 %lld / %lld 字节",
+                                     state->written.load(), expected];
+        } else {
+            alert.informativeText = [NSString stringWithFormat:@"已下载 %lld 字节",
+                                     state->written.load()];
+        }
+        if (state->finished.load())
+            [NSApp stopModalWithCode:NSAlertFirstButtonReturn];
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:timer forMode:NSModalPanelRunLoopMode];
+    [alert runModal];
+    [timer invalidate];
+    if (!state->finished.load())
+        task->cancel();
+}
+
+void InstallFenestraZip(const mote::UpdateManifest &manifest,
+                        const std::string &manifestText)
+{
+    if (manifest.macos_zip.url.empty() || manifest.macos_zip.sha256.size() != 64) {
+        ShowFenestraUpdateError("无法自动更新",
+                                "清单缺少 macOS zip 或完整 SHA256。请从官网下载 DMG 手动安装。");
+        return;
+    }
+    if (HasUnsavedDocuments()) {
+        ShowFenestraUpdateError("请先保存文档",
+                                "更新会退出并替换 Mote；请先保存所有未保存的文档，再检查更新。");
+        return;
+    }
+
+    NSArray *cachePaths = NSSearchPathForDirectoriesInDomains(
+        NSCachesDirectory, NSUserDomainMask, YES);
+    if (cachePaths.count == 0) {
+        ShowFenestraUpdateError("更新失败", "无法定位用户缓存目录。");
+        return;
+    }
+    std::error_code ec;
+    const std::filesystem::path dir =
+        std::filesystem::path(FromStr(cachePaths.firstObject)) / "Mote" / "updates";
+    std::filesystem::create_directories(dir, ec);
+    const std::filesystem::path package = dir / ("mote-" + manifest.version + ".zip");
+    std::filesystem::remove(package, ec);
+
+    fns::updater::UpdateConfig config;
+    config.manifest_url = manifest.macos_zip.url;
+    auto updater = std::make_unique<fns::updater::Updater>(
+        std::move(config), fns::updater::make_system_http_client());
+    fns::updater::UpdateInfo info;
+    info.url = manifest.macos_zip.url;
+    info.sha256_hex = manifest.macos_zip.sha256;
+    info.size = manifest.macos_zip.size > 0
+        ? static_cast<std::uint64_t>(manifest.macos_zip.size) : 0;
+
+    MacDownloadState state;
+    state.expected.store(manifest.macos_zip.size);
+    fns::updater::DownloadOptions options;
+    options.max_attempts = 3;
+    options.on_progress = [&state](std::uint64_t downloaded, std::uint64_t total) {
+        state.written.store(static_cast<long long>(downloaded));
+        if (total > 0)
+            state.expected.store(static_cast<long long>(total));
+    };
+    options.on_complete = [&state](const fns::updater::DownloadResult &) {
+        state.finished.store(true);
+    };
+
+    ShellLog("download app zip version=%s url=%s", manifest.version.c_str(),
+             manifest.macos_zip.url.c_str());
+    fns::updater::AsyncDownload task =
+        updater->download_async(std::move(info), package, std::move(options));
+    RunDownloadProgressDialog(&task, &state);
+    const fns::updater::DownloadResult downloaded = task.wait();
+    if (!downloaded) {
+        const std::string reason = UpdateErrorText(downloaded.error());
+        if (downloaded.error() != fns::updater::UpdateError::Cancelled)
+            ShowFenestraUpdateError("更新失败", reason);
+        return;
+    }
+
+    std::string verifyError;
+    if (!VerifyManifestForInstall(manifestText, &verifyError)) {
+        std::filesystem::remove(package, ec);
+        ShellLog("manifest reverify failed: %s", verifyError.c_str());
+        ShowFenestraUpdateError("更新失败", "更新清单复验失败，已放弃安装。");
+        return;
+    }
+    if (HasUnsavedDocuments()) {
+        ShowFenestraUpdateError("请先保存文档",
+                                "下载期间出现了未保存的修改。请先保存，再重新检查更新；已下载包会在下次重试时复用。");
+        return;
+    }
+
+    // execv 不经普通退出流程，因此这里再次确认没有脏窗口。
+    const std::string executable = FromStr(NSBundle.mainBundle.executablePath);
+    auto strategy = fns::updater::make_app_bundle_strategy();
+    const auto applied = fns::updater::apply_update(package, *strategy);
+    if (!applied) {
+        ShowFenestraUpdateError(
+            "替换应用失败",
+            UpdateErrorText(applied.error()) + "\n\n更新包保留在：" + package.string()
+                + "\n请从官网下载 DMG 手动安装。");
+        return;
+    }
+
+    ShellLog("app bundle swapped, relaunching %s", executable.c_str());
+    if (!fns::updater::relaunch(executable)) {
+        ShowFenestraUpdateError("更新已就位",
+                                "新版本已替换完成，但自动重启失败。请退出并重新打开 Mote。");
     }
 }
 #endif
@@ -234,14 +415,7 @@ public:
 
     bool preflight(std::string *title, std::string *body) override
     {
-#if defined(MOTE_FENESTRA_UPDATER)
-        // 手动 DMG 安装不替换当前运行中的 bundle，不受 AppTranslocation 限制。
-        (void)title;
-        (void)body;
-        return true;
-#else
-        // Gatekeeper 会把带 quarantine 的应用放到 AppTranslocation 只读路径运行，
-        // Sparkle 无法替换 bundle。提前识别，给出可执行的指引。
+        // Sparkle 与 Fenestra bundle 交换都不能可靠处理 translocation。
         if ([NSBundle.mainBundle.bundlePath containsString:@"/AppTranslocation/"]) {
             *title = "需要先移动到“应用程序”";
             *body = "Mote 正在从系统临时位置运行，无法自动安装。\n\n"
@@ -249,35 +423,22 @@ public:
             return false;
         }
         return true;
-#endif
     }
 
     long long preferredArtifactSize(const mote::UpdateManifest &manifest) override
     {
+#if defined(MOTE_FENESTRA_UPDATER)
+        return manifest.macos_zip.size;
+#else
         return manifest.dmg.size;
+#endif
     }
 
-    void install(const mote::UpdateManifest &manifest, const std::string &) override
+    void install(const mote::UpdateManifest &manifest,
+                 const std::string &manifestText) override
     {
 #if defined(MOTE_FENESTRA_UPDATER)
-        // 清单已由 UpdateEngine 验签；这里只打开其中的 DMG，不执行自动替换。
-        ShellLog("open DMG from verified manifest for manual install version=%s",
-                 manifest.version.c_str());
-        NSString *url = ToStr(manifest.dmg.url);
-        NSURL *dmgUrl = url.length > 0 ? [NSURL URLWithString:url] : nil;
-        if (dmgUrl == nil || ![[NSWorkspace sharedWorkspace] openURL:dmgUrl]) {
-            NSAlert *alert = [[NSAlert alloc] init];
-            alert.messageText = @"无法打开下载地址";
-            alert.informativeText = @"请前往 Mote 官网手动下载最新 DMG。";
-            [alert addButtonWithTitle:@"好"];
-            [alert runModal];
-            return;
-        }
-        NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = @"请手动完成更新";
-        alert.informativeText = @"已打开更新 DMG。请退出 Mote，将新版本拖入“应用程序”文件夹替换旧版本，然后重新打开。";
-        [alert addButtonWithTitle:@"好"];
-        [alert runModal];
+        InstallFenestraZip(manifest, manifestText);
 #elif MOTE_HAS_SPARKLE
         ShellLog("install via Sparkle version=%s", manifest.version.c_str());
         if (triggerSparkle)
@@ -395,7 +556,8 @@ std::string ResolveManifestUrl()
     config.os_label = "macOS";
     config.current_build = MOTE_BUILD;
 #if defined(MOTE_FENESTRA_UPDATER)
-    config.install_note = "将打开更新 DMG；请退出 Mote，将新版本拖入“应用程序”替换旧版本。";
+    config.prefer_macos_app_zip = true;
+    config.install_note = "将下载并自动替换应用，完成后重新打开 Mote；未保存的文档需先保存。";
     // Fenestra 壳只登记 v2 清单密钥，不登记 Sparkle appcast 密钥。
     static const fns::updater::Keyring updateKeyring = mote::makeUpdateKeyring();
     config.verifier = [](const std::string &text, std::string *error) {
