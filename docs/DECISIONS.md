@@ -156,7 +156,7 @@
 
 > 本节是带时间戳的工作区事实，不是长期架构承诺；后续提交、合并或发布后应重新核对，不能把本快照当作最新状态。
 
-- **分支与 HEAD**：`refactor/fenestra-shell`。首次核对时 HEAD 为 `e0bf992`；本次文档提交前 HEAD 为 `2bc8867`（`fix(mac): 为 Fenestra 更新接入 NSURLSession`），与 `origin/refactor/fenestra-shell`（`c8549da`）相差 2 个提交（本地领先）；本轮文档改动在它之上新增 1 个提交。
+- **分支与 HEAD**：`refactor/fenestra-shell`。首次核对时 HEAD 为 `e0bf992`；本次文档提交前 HEAD 为 `2bc8867`（`fix(mac): 为 Fenestra 更新接入 NSURLSession`），与 `origin/refactor/fenestra-shell`（`c8549da`）相差 2 个提交（本地领先）；本轮文档改动在它之上另行提交。
 - **相对 `main` 的规模**：`2bc8867` 时 `origin/main...HEAD` 为 54 个文件、7,558 行新增、207 行删除。主要包括 Fenestra macOS/Windows 外壳、开发态 Vite/IPC 适配、Fenestra 更新链接入、打包脚本与测试。该数字只描述当时差异，不代表全部迁移已验收或可发布。
 - **未提交内容**：文档核对开始时工作区干净（`shell/mac/updater.mm` 已由 `2bc8867` 提交），仅 `docs/Mote-重构前体检-结论.md` 为未跟踪文件，该文件在本轮文档提交中一并加入。核对期间另一会话又修改了 `tools/release/guard.py`、`tools/release/guard.sha256`、`tools/release/publish_macos.sh`（Fenestra 发布校验），本轮文档提交未包含这三个代码文件；继续重构前仍须重新读取 `git status`，不能按旧 diff 覆盖其他会话的新改动。
 - **worktree 登记**：`/private/tmp/mote-save-verify`（`8e8746f`）、`/private/tmp/mote-sparkle-before-size`（`c1bece3`）为 detached HEAD；`/private/tmp/mote-verify`（`e0bf992`）标记为 `prunable`；`/Users/lin/Documents/Trae-CN/temp_20261203_76/mote-sparkle-split`（`macmini/sparkle-split`，`8e8746f`）为另一检出。本次只记录，未执行 `worktree prune`，也未删除任何临时目录。
