@@ -1612,15 +1612,23 @@ void Shell::fileDropRequested(const std::string &path)
 
 void Shell::onNativeDrop(const std::vector<std::string> &paths)
 {
-    LogLine("NATIVE drop count=" + std::to_string(paths.size())
-            + (paths.empty() ? std::string() : " first=" + paths.front()));
+    const bool debug = !env_string("MOTE_KEYLOG").empty();
+    if (debug)
+        LogLine("NATIVE drop count=" + std::to_string(paths.size())
+                + (paths.empty() ? std::string() : " first=" + paths.front()));
     if (!controller_)
         return;
-    if (!controller_->acceptsNativeFileDrop(paths)) {
-        LogLine("NATIVE drop rejected");
+    const bool accepted = controller_->acceptsNativeFileDrop(paths);
+    if (debug)
+        LogLine(std::string("NATIVE drop accepted=") + (accepted ? "1" : "0"));
+    if (!accepted) {
+        if (debug)
+            LogLine("NATIVE drop rejected");
         return;
     }
-    controller_->handleNativeFileDrop(paths);
+    const bool handled = controller_->handleNativeFileDrop(paths);
+    if (debug)
+        LogLine(std::string("NATIVE drop handled=") + (handled ? "1" : "0"));
 }
 
 bool Shell::requestClose()
