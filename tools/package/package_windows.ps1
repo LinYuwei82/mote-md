@@ -2,6 +2,8 @@
 # 用法：在已加载 MSVC 环境的 PowerShell 中执行
 #   powershell -ExecutionPolicy Bypass -File tools\package\package_windows.ps1
 # 产物：dist\Mote-Windows\ 与 dist\Mote-Windows.zip（Windows 发布包）
+# zip 尺寸目标按壳形态取：CMakeCache 里 MOTE_FENESTRA_SHELL=ON → 2.5 MB，
+# 否则维持旧壳标定的 2 MB；-ZipTargetMB 显式覆盖（见 docs/设计-绿色包尺寸上限按壳形态.md）
 
 param(
     [string]$BuildDir = "",
@@ -12,6 +14,7 @@ param(
     # 以复用 Mote.md ProgID / OpenWithProgids 的安装器关联。
     [string]$SourceExe = "Mote.exe",
     [string]$OutExeName = "Mote.exe",
+    [double]$ZipTargetMB = 0,
     [switch]$SkipBuild
 )
 
@@ -123,6 +126,16 @@ if ($unexpected) { Fail ("依赖里出现非系统/非 Loader DLL：" + ($unexpe
 Write-Host "[6/6] 压缩"
 Compress-Archive -Path $out -DestinationPath $zip -Force
 
+# 壳形态以构建缓存为单一事实来源：fenestra 框架产物更大，zip 目标 2.5 MB；
+# 旧壳（含缓存缺失的兜底）维持 2 MB。反向误配（legacy 缓存配 fenestra exe）
+# 仍按 2 MB 卡死，倒逼正确用法。
+$fenestraShell = $false
+if (Test-Path -LiteralPath $cacheFile) {
+    $fenestraShell = [bool]((Get-Content -LiteralPath $cacheFile -Raw) -match 'MOTE_FENESTRA_SHELL:BOOL=ON')
+}
+$zipTargetMB = if ($ZipTargetMB -gt 0) { $ZipTargetMB } elseif ($fenestraShell) { 2.5 } else { 2 }
+$form = if ($fenestraShell) { "fenestra" } else { "legacy" }
+
 $exeSize = (Get-Item (Join-Path $out $OutExeName)).Length
 $loaderSize = (Get-Item (Join-Path $out "WebView2Loader.dll")).Length
 $zipSize = (Get-Item $zip).Length
@@ -133,4 +146,6 @@ Write-Host ("  loader  {0:N0} 字节" -f $loaderSize)
 Write-Host ("  zip     {0:N0} 字节  {1}" -f $zipSize, $zip)
 Write-Host ("  deps    " + ($deps -join ", "))
 if (($exeSize + $loaderSize) -gt 3MB) { Fail "exe + loader 超过 3 MB 目标" }
-if ($zipSize -gt 2MB) { Fail "zip 超过 2 MB 目标" }
+if ($zipSize -gt ($zipTargetMB * 1MB)) {
+    Fail ("zip 超过 {0} MB 目标（壳形态 {1}）：{2:N0} 字节" -f $zipTargetMB, $form, $zipSize)
+}
