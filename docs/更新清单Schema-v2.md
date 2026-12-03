@@ -188,6 +188,8 @@ DevCard Windows 发版前验证工具：`dev_card_cpp/tools/release/verify_build
 >
 > Mote 信封为 `{"payload":"<base64>","signature":"<base64>","key_id":"..."}`。其中 payload 是**去掉旧顶层 `signature` 后的 v2 对象的 canonical bytes**（即上述排序、紧凑 UTF-8 编码结果），不是整份旧 `manifest.json`，也不含嵌套的旧 `signature`。因此同一正文的两种格式可复用同一 Ed25519 签名；客户端对解码后的 payload 原始字节验签，不再为信封重排 JSON，验签通过后才解析业务字段。发布转换与交叉核对使用 `tools/release/manifest_envelope.py`。
 >
+> **key id 口径**：keyring 路径始终按信封外层 `key_id` 选钥，未知或歧义 key id 拒绝；Mote 单公钥路径对**新信封**强制匹配内置 `kUpdateManifestKeyId=2026-11`。旧 v2 仍保持原有兼容语义：有 `key_id` 时供 keyring 选钥，单公钥路径不新增必填/匹配限制。Python 发布工具可用 `--expected-key-id` 做同样的显式核对。
+>
 > **请求与回退顺序**：新版从编译期 `manifest.json` 地址推导同目录 `manifest.sig`（保留 query），先请求信封；仅网络错误、超时、非 2xx 或 HTTP 200 空 body 才回退一次 `manifest.json`。HTTP 200 且 body 非空时，JSON/Base64/key id/签名/payload 任一失败都直接终止，不回退，以免掩盖信封篡改或发布错误。安装前复验使用本次收到的原始信封或旧 JSON，并重新提取已验签 payload；Sparkle 自身 appcast/EdDSA 验证不变。
 >
 > 双写 OSS 不是跨对象原子事务；发布后必须按《回滚 Runbook》同时恢复两个对象。当前不设定停发 `manifest.json` 或退役旧格式的日期。这里的“签名信封”与 Fenestra IPC Error 帧的 `{code, detail?}` 错误信封无关。
@@ -365,6 +367,17 @@ python3 tools/release/manifest_v2.py resign --manifest dist/manifest.json \
 `http(s)`；版本、产物 URL / size / sha256、`build` 等字段一律保持原样；
 写完自动用私钥推导的公钥自验签。`--platform` 可选
 `all` / `macos` / `windows`，默认 `all`。
+
+> **Mote 重签后必须同步信封**：`resign` 只重写 `manifest.json`，不会自动更新 `manifest.sig`。每次灰度、说明页、强更或换钥重签后，必须立即执行下面的生成与交叉验证，并把两个对象一起上传；完整命令见《回滚 Runbook》场景一。小兔 / DevCard 不生成 `.sig`，仍只上传各自 `manifest.json`。
+
+```bash
+python3 tools/release/manifest_envelope.py generate \
+  --manifest dist/manifest.json --out dist/manifest.sig \
+  --key ~/.config/mote-updates/ed25519_seed.b64
+python3 tools/release/manifest_envelope.py verify \
+  --envelope dist/manifest.sig --manifest dist/manifest.json \
+  --key ~/.config/mote-updates/ed25519_seed.b64
+```
 
 ## 九、改动清单
 

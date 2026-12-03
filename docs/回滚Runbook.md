@@ -38,7 +38,7 @@ python3 tools/release/manifest_v2.py resign --manifest /tmp/manifest-live.json \
 
 # ③ 自验签
 python3 tools/release/manifest_v2.py verify --manifest /tmp/manifest-live.json \
-  --pub-hex $(python3 tools/release/manifest_v2.py pubkey --key $KEY | sed 's/.*：//')
+  --key "$KEY"
 
 # ③b 仅 Mote：由重签后的同一正文重新生成信封并交叉验证。
 #     小兔 / DevCard 跳过本步及下方所有 manifest.sig 步骤。
@@ -59,7 +59,7 @@ ossutil -c ~/.config/xiaotu-updates/.env cp /tmp/manifest-live.sig \
 curl -fsSL https://dl.xiaotu.online/$PRODUCT_DIR/updates/stable/manifest.json \
   -o /tmp/manifest-after.json
 python3 tools/release/manifest_v2.py verify --manifest /tmp/manifest-after.json \
-  --pub-hex $(python3 tools/release/manifest_v2.py pubkey --key $KEY | sed 's/.*：//')
+  --key "$KEY"
 # 仅 Mote：同时下载并验证信封与旧清单一致。
 curl -fsSL https://dl.xiaotu.online/$PRODUCT_DIR/updates/stable/manifest.sig \
   -o /tmp/manifest-after.sig
@@ -74,7 +74,7 @@ python3 tools/release/manifest_envelope.py verify \
 ```bash
 python3 tools/release/manifest_v2.py resign --manifest /tmp/manifest-live.json \
   --key $KEY --rollout 60
-# 同上步骤 ③④⑤
+# 同上步骤 ③④⑤；Mote 必须从更新后的 /tmp/manifest-live.json 重新生成 .sig
 ```
 
 ### 1c. 撤回强制更新（mandatory）
@@ -86,7 +86,7 @@ python3 tools/release/manifest_v2.py resign --manifest /tmp/manifest-live.json \
 ```bash
 python3 tools/release/manifest_v2.py resign --manifest /tmp/manifest-live.json \
   --key $KEY --clear-mandatory
-# 同上步骤 ③④⑤
+# 同上步骤 ③④⑤；Mote 必须从撤回强更后的 JSON 重新生成 .sig 并双上传
 ```
 
 撤回后客户端下次检查按普通更新处理（可「稍后」）；已升级的客户端不受影响。
@@ -95,12 +95,19 @@ python3 tools/release/manifest_v2.py resign --manifest /tmp/manifest-live.json \
 ### 1d. 换签名密钥
 
 ```bash
-# 新密钥对应的客户端必须也内置了新公钥才算完成
-python3 tools/release/manifest_v2.py resign --manifest /tmp/manifest-live.json \
-  --key ~/.config/mote-updates/ed25519_seed_NEW.b64
+# 仅 Mote：rekey 同时更新 key_id、刷新 updated_at、用新私钥重签并生成 .sig；
+# 不改变版本、产物、灰度或强更字段。
+# 先确认新 key_id 与新公钥已加入将接收此次更新的客户端 keyring/信任常量。
+python3 tools/release/manifest_envelope.py rekey \
+  --manifest /tmp/manifest-live.json \
+  --key ~/.config/mote-updates/ed25519_seed_NEW.b64 \
+  --key-id 2026-12
+# 随后执行 ④ 双上传、⑤ 双格式线上验证（⑤ 的 --key 也必须改用新私钥）。
 ```
 
-**注意：** `resign` 会拒绝未签名的清单。如果线上清单还没签过，用 `manifest_v2.py generate --prev <path>` 从产物重新生成并整体签。
+小兔 / DevCard 换钥仍使用各自的 `manifest_v2.py` 流程，并需显式确认/修改清单 `key_id` 与客户端信任列表；不要直接套用上面的 Mote 专用 `rekey`。
+
+**注意：** 普通 `resign` 会拒绝未签名的清单，且必须带 `--rollout` / `--notes-url` / `--clear-mandatory` 之一；它不是换钥命令。如果线上清单还没签过，用 `manifest_v2.py generate --prev <path>` 从产物重新生成并整体签。
 
 ---
 
@@ -227,7 +234,7 @@ ossutil -c ~/.config/xiaotu-updates/.env cp /tmp/appcast-live.xml \
 
 | 风险 | 规避 |
 |---|---|
-| resign 时用错密钥 → 客户端验签失败 | resign 之后必须 `verify --pub-hex` 自验签 |
+| resign 时用错密钥 → 客户端验签失败 | resign 之后必须 `verify --key <私钥>` 自验签 |
 | OSS 上传同名包 immutable 缓存导致客户端仍用旧字节 | 紧急修复后 24 小时内必须升版本号发正式版 |
 | 回退版本的安装包已从桶清理 | 发布脚本禁止删除上一版本；清理前必须确认有本地归档 |
 | resign 覆盖另一平台刚写入的段（并发竞态） | 取线上清单后快速操作；或 `--platform mac` 只改单个平台 |
