@@ -310,7 +310,7 @@ package.json / vite.config.mjs  Fenestra 开发态前端构建与 dev server 配
 - **系统 WebKit**：macOS 自带框架，不随包分发。
 - **WebView2 Runtime**：Windows 由系统/用户安装的 Evergreen Runtime 提供，绿色包不随包分发；
   安装版在缺少运行时时提供默认勾选的可选任务，联网下载官方安装器并静默安装（需一次管理员授权）。
-- **Sparkle 2**：macOS 自动更新框架，MIT 许可；`resources/Sparkle.framework`（不随仓库分发），构建时拷入 `.app/Contents/Frameworks/`。
+- **Sparkle 2**：旧壳 macOS 自动更新框架，MIT 许可；`resources/Sparkle.framework`（不随仓库分发），构建旧壳时拷入 `.app/Contents/Frameworks/`；Fenestra 壳不链接。
 - **JetBrains Mono**：SIL Open Font License 1.1；仓库内 [resources/fonts/OFL.txt](resources/fonts/OFL.txt)，
   发布包内 `licenses/JetBrainsMono-OFL.txt`。
 
