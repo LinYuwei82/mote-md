@@ -126,8 +126,9 @@ namespace {
 class FenestraHost final : public mote::EditorHost
 {
 public:
-    FenestraHost(MoteFenestraShell *owner, fns::kernel::Runtime *runtime)
-        : m_owner(owner), m_runtime(runtime) {}
+    FenestraHost(MoteFenestraShell *owner, fns::kernel::Runtime *runtime,
+                 std::size_t windowIndex)
+        : m_owner(owner), m_runtime(runtime), m_windowIndex(windowIndex) {}
 
     void evaluateJs(const std::string &script) override
     {
@@ -189,7 +190,9 @@ public:
     void ready() override { [m_owner pageBecameReady]; }
     void dirtyChanged(bool dirty) override
     {
-        (void)dirty;
+        // dirty 判定仍由 EditorController 负责；这里只把结果推给框架，
+        // 退出拦截由框架统一完成「找脏窗口 / 激活 / 确认 / force 重入」。
+        m_runtime->set_window_dirty(m_windowIndex, dirty);
         [m_owner updateWindowTitle];
     }
     void viewStateChanged(const mote::ViewState &state) override
@@ -210,6 +213,7 @@ public:
 private:
     __unsafe_unretained MoteFenestraShell *m_owner;
     fns::kernel::Runtime *m_runtime;
+    std::size_t m_windowIndex;
 };
 
 } // namespace
@@ -266,7 +270,7 @@ private:
         NSLog(@"MoteFenestra: 窗口内没有 WKWebView，消息通道不可用");
     }
 
-    _host = std::make_unique<FenestraHost>(self, runtime);
+    _host = std::make_unique<FenestraHost>(self, runtime, index);
     _controller = std::make_unique<mote::EditorController>(*_host);
     // 页面固定写缓存目录；根内换目录只改 <base>，不重载页面。
     _controller->setReadAccessRoot(NSHomeDirectory().UTF8String ?: "");
@@ -536,7 +540,7 @@ private:
     NSString *target = [NSString stringWithUTF8String:path.c_str()];
     if (target.length == 0)
         return;
-    [(id<MoteFenestraAppRouting>)NSApp.delegate openRequestedPath:target];
+    [MoteFenestraAppRouter() openRequestedPath:target];
 }
 
 - (void)acceptDroppedName:(const std::string &)name text:(const std::string &)text
@@ -910,7 +914,7 @@ private:
         [self newDocument];
         return;
     case mote::CommandId::NewWindow:
-        [(id<MoteFenestraAppRouting>)NSApp.delegate openNewWindow];
+        [MoteFenestraAppRouter() openNewWindow];
         return;
     case mote::CommandId::Open:
         [self openDocument];
@@ -1025,11 +1029,6 @@ private:
 }
 
 #pragma mark - 生命周期
-
-- (BOOL)isDirty
-{
-    return _controller && _controller->dirty();
-}
 
 - (void)windowWillClose:(NSNotification *)notification
 {

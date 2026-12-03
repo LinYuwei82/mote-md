@@ -4,6 +4,7 @@
 #import "mote_fenestra_shell.h"
 #import "updater.h"
 
+#include "core/json.h"
 #include "core/perf.h"
 
 #include "fns/kernel/platform.h"
@@ -36,12 +37,11 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
 
 } // namespace
 
-@interface MoteFenestraAppDelegate : NSObject <NSApplicationDelegate, MoteFenestraAppRouting>
+// Fenestra 拥有 NSApp.delegate（退出拦截与文件打开都挂在那里），本对象只做
+// 应用级路由/菜单/快捷键，不再实现 NSApplicationDelegate。
+@interface MoteFenestraAppDelegate : NSObject <MoteFenestraAppRouting>
 @property(nonatomic, strong) NSMutableArray<MoteFenestraShell *> *shells;
 @property(nonatomic, strong) id keyMonitor;
-@property(nonatomic) BOOL launched;
-@property(nonatomic) BOOL forceTerminate;
-@property(nonatomic, copy) NSArray<NSString *> *pendingPaths;
 - (void)bootWithStartupPaths:(NSArray<NSString *> *)paths;
 - (void)performCommandTag:(NSInteger)tag;
 - (MoteFenestraShell *)keyShell;
@@ -57,11 +57,21 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
     self = [super init];
     if (self) {
         _shells = [NSMutableArray array];
-        _pendingPaths = @[];
         [NSNotificationCenter.defaultCenter
             addObserver:self
                selector:@selector(shellWindowWillClose:)
                    name:MoteFenestraWindowWillCloseNotification
+                 object:nil];
+        // 不再占用 NSApp.delegate：启动完成/退出清理改由通知观测。
+        [NSNotificationCenter.defaultCenter
+            addObserver:self
+               selector:@selector(appDidFinishLaunching:)
+                   name:NSApplicationDidFinishLaunchingNotification
+                 object:nil];
+        [NSNotificationCenter.defaultCenter
+            addObserver:self
+               selector:@selector(appWillTerminate:)
+                   name:NSApplicationWillTerminateNotification
                  object:nil];
     }
     return self;
@@ -83,9 +93,25 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
         if (tag > 0)
             [delegate performCommandTag:tag];
     });
+    // 运行期文件打开由框架 delegate 承接并发布 file.opened（payload 为路径数组）；
+    // 启动期路径仍在下面经 take_pending_documents() 补齐。
+    gRuntime->events().subscribe("file.opened", [unsafeSelf](std::string_view payload) {
+        MoteFenestraAppDelegate *delegate = unsafeSelf;
+        if (!delegate)
+            return;
+        mote::JsonValue parsed;
+        if (!mote::parseJson(payload, parsed) || !parsed.isArray())
+            return;
+        for (const mote::JsonValue &value : parsed.asArray()) {
+            if (!value.isString())
+                continue;
+            NSString *path = [NSString stringWithUTF8String:value.asString().c_str()];
+            if (path.length > 0)
+                [delegate openRequestedPath:path];
+        }
+    });
 
     [self installKeyMonitor];
-    self.launched = YES;
 
     // 启动文档：命令行参数 + macOS 早期 kAEOpenDocuments 缓冲。
     NSMutableArray<NSString *> *startup = [NSMutableArray array];
@@ -213,67 +239,16 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
 
 #pragma mark - 生命周期
 
-- (void)applicationDidFinishLaunching:(NSNotification *)notification
+// 退出拦截、最后窗口关闭退出、文件打开全部由框架 delegate 承接：
+// 应用只在框架事件/通知上做自己的事，不再实现 applicationShouldTerminate。
+
+- (void)appDidFinishLaunching:(NSNotification *)notification
 {
     (void)notification;
     mote::perfMark("fenestra:did_finish_launch");
 }
 
-- (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)sender
-{
-    (void)sender;
-    return YES;
-}
-
-- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
-{
-    (void)sender;
-    // 用户已确认退出：不再拦截，直接放行。
-    if (self.forceTerminate)
-        return NSTerminateNow;
-
-    // 任一窗口有未保存修改就先拦下（dirty 语义与 documentEdited 同源，
-    // 都来自 EditorController）。这里不问保存/不保存，只给一次取消机会。
-    MoteFenestraShell *dirtyShell = nil;
-    for (MoteFenestraShell *shell in [self.shells copy]) {
-        if ([shell isDirty]) {
-            dirtyShell = shell;
-            break;
-        }
-    }
-    if (!dirtyShell)
-        return NSTerminateNow;
-
-    [dirtyShell show];
-    NSAlert *alert = [[NSAlert alloc] init];
-    alert.messageText = @"有未保存的文档，确定退出吗？";
-    [alert addButtonWithTitle:@"退出"];
-    [alert addButtonWithTitle:@"取消"];
-    if ([alert runModal] != NSAlertFirstButtonReturn)
-        return NSTerminateCancel;
-
-    // 确认后置 force，再走一次终止流程；第二次由上面的分支直接返回 Now。
-    self.forceTerminate = YES;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [NSApp terminate:nil];
-    });
-    return NSTerminateCancel;
-}
-
-- (void)application:(NSApplication *)application openFiles:(NSArray<NSString *> *)paths
-{
-    (void)application;
-    for (NSString *path in paths) {
-        if (path.length == 0)
-            continue;
-        if (self.launched)
-            [self openRequestedPath:path];
-        else
-            self.pendingPaths = [self.pendingPaths arrayByAddingObject:path];
-    }
-}
-
-- (void)applicationWillTerminate:(NSNotification *)notification
+- (void)appWillTerminate:(NSNotification *)notification
 {
     (void)notification;
     if (self.keyMonitor)
@@ -283,6 +258,13 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
 }
 
 @end
+
+static MoteFenestraAppDelegate *gAppController = nil;
+
+id<MoteFenestraAppRouting> MoteFenestraAppRouter(void)
+{
+    return gAppController;
+}
 
 static void ForceChineseUI(void)
 {
@@ -311,6 +293,14 @@ int main(int argc, const char *argv[])
         config.window.height = 820;
         // 首窗口先给一个空文档；EditorController 随后用稳定缓存页替换它。
         config.start_html = "<!doctype html><html><body></body></html>";
+        // 退出前拦未保存：框架默认流程负责找脏窗口/激活/确认/force 重入，
+        // 应用只保留文案覆盖；dirty 判定仍来自 EditorController（经
+        // set_window_dirty 推入）。不再用应用委托实现 applicationShouldTerminate。
+        config.quit_guard.enabled = true;
+        config.quit_guard.include_window_name = false;
+        config.quit_guard.message = "有未保存的文档，确定退出吗？";
+        config.quit_guard.confirm_label = "退出";
+        config.quit_guard.cancel_label = "取消";
 
         gRuntime = std::make_unique<fns::kernel::Runtime>(
             config, fns::kernel::make_cocoa_platform());
@@ -322,7 +312,7 @@ int main(int argc, const char *argv[])
 
         static MoteFenestraAppDelegate *delegate;
         delegate = [[MoteFenestraAppDelegate alloc] init];
-        NSApp.delegate = delegate;
+        gAppController = delegate;
         [delegate bootWithStartupPaths:
             (argc > 1 ? @[ [NSString stringWithUTF8String:argv[1]] ] : @[])];
         [[MoteUpdater sharedUpdater] start];

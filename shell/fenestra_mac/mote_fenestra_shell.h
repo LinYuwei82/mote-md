@@ -21,6 +21,10 @@ extern NSNotificationName const MoteFenestraWindowWillCloseNotification;
 - (void)openRequestedPath:(NSString *)path;
 @end
 
+// 应用级路由入口。Fenestra 拥有 NSApp.delegate（退出拦截与文件打开都挂在那里），
+// 应用不再占用 delegate，因此路由对象单独暴露给窗口外壳。
+id<MoteFenestraAppRouting> MoteFenestraAppRouter(void);
+
 // Step 1 的 Fenestra macOS 外壳：窗口/菜单/对话框交给 Fenestra 的 Cocoa 后端，
 // 文档与页面状态机仍然是 core 的 EditorController。旧 shell/mac 原样保留。
 //
@@ -48,8 +52,6 @@ extern NSNotificationName const MoteFenestraWindowWillCloseNotification;
 - (void)performCommandWithTag:(NSInteger)tag;
 - (void)updateMenuStates;
 
-// 与 NSWindow.documentEdited 同源：直接读 EditorController 的脏标记。
-- (BOOL)isDirty;
 - (BOOL)isShowingPath:(NSString *)path;
 
 @property(nonatomic, readonly) NSWindow *nativeWindow;
