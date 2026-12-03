@@ -234,6 +234,8 @@ static void testUpdate()
     CHECK_EQ(manifest.portable.size, 702247LL);
     CHECK_EQ(manifest.setup.sha256, std::string("setup-sha"));
     CHECK(manifest.dmg.url.empty());
+    // 只取自己的平台段：macOS 段的 notes_url 不得泄漏到 Windows 结果
+    CHECK(manifest.notes_url.empty());
 
     // 清单里没有自己的平台段：明确报错
     CHECK(!mote::parseUpdateManifest(
@@ -342,6 +344,7 @@ static void testUpdate()
     CHECK(mote::parseUpdateManifest(
         R"json({"platforms":{"macos":{"version":"1.0.1","artifacts":{"dmg":{"url":"https://x/a.dmg"}}}}})json",
         UpdatePlatform::Macos, macAnyOs, nullptr));
+    CHECK(macAnyOs.notes_url.empty()); // 可选字段缺席：保持空串，不影响判定
     CHECK(mote::decideUpdate(macAnyOs, UpdatePlatform::Macos, "1.0.0", "10.15", 0)
           == UpdateDecision::Available);
 
@@ -349,8 +352,10 @@ static void testUpdate()
     UpdateManifest winAvailable;
     CHECK(mote::parseUpdateManifest(
         R"json({"platforms":{"windows":{"version":"1.0.2","build":202611180530,
+                 "notes_url":"https://x/notes-1.0.2.html",
                  "artifacts":{"portable":{"url":"https://x/a.zip"}}}}})json",
         UpdatePlatform::Windows, winAvailable, nullptr));
+    CHECK_EQ(winAvailable.notes_url, std::string("https://x/notes-1.0.2.html"));
     CHECK(mote::decideUpdate(winAvailable, UpdatePlatform::Windows, "1.0.1", "10.0", 202611180000)
           == UpdateDecision::Available);
     CHECK(mote::decideUpdate(winAvailable, UpdatePlatform::Windows, "1.0.2", "10.0", 202611180529)
@@ -381,6 +386,9 @@ static void testUpdate()
     CHECK(!mote::rolloutAllows(100, -1)); // 无 install_id 的桶不放行
     CHECK(mote::rolloutAllows(150, 99));  // 越界按 100 截断
     CHECK(!mote::rolloutAllows(-1, 0));
+    CHECK(!mote::rolloutAllows(0, 0));    // 0%：任何桶都不放行
+    CHECK(mote::rolloutAllows(100, 0));   // 100%：所有桶放行
+    CHECK(mote::rolloutAllows(100, 99));
 
     // 灰度清单：解析 rollout_percent / mandatory
     UpdateManifest rolloutManifest;
@@ -397,6 +405,13 @@ static void testUpdate()
           == UpdateDecision::Available);
     CHECK(mote::decideUpdate(rolloutManifest, UpdatePlatform::Windows, "1.0.1", "10.0",
                              202611180000, "mote-other-install")
+          == UpdateDecision::RolloutHold);
+    // 分桶只用清单里的远端 build；本机构建号变化不改变命中结果
+    CHECK(mote::decideUpdate(rolloutManifest, UpdatePlatform::Windows, "1.0.1", "10.0",
+                             202611180001, "mote-test-install")
+          == UpdateDecision::Available);
+    CHECK(mote::decideUpdate(rolloutManifest, UpdatePlatform::Windows, "1.0.1", "10.0",
+                             202611180001, "mote-other-install")
           == UpdateDecision::RolloutHold);
     // 未提供 install_id：跳过灰度，保持旧行为
     CHECK(mote::decideUpdate(rolloutManifest, UpdatePlatform::Windows, "1.0.1", "10.0",
@@ -611,6 +626,21 @@ static const char kSignedManifest[] = R"manifest({
   "updated_at": "2026-11-18T07:00:58Z"
 })manifest";
 
+// 第二把密钥（模拟 SPARKLE_KEY / appcast 签名密钥）签出的同一版清单。
+// 用途：锁死「清单密钥与 Sparkle 密钥不可互换」——用错公钥必须验签失败，
+// 不能因为两份清单字段相似就误放行。种子 = 32 字节 0x42，仅测试使用。
+static const unsigned char kSecondPublicKey[32] = {
+    0x21, 0x52, 0xf8, 0xd1, 0x9b, 0x79, 0x1d, 0x24, 0x45, 0x32, 0x42, 0xe1,
+    0x5f, 0x2e, 0xab, 0x6c, 0xb7, 0xcf, 0xfa, 0x7b, 0x6a, 0x5e, 0xd3, 0x00,
+    0x97, 0x96, 0x0e, 0x06, 0x98, 0x81, 0xdb, 0x12,
+};
+
+static const char kSecondSignedManifest[] = R"manifest({"manifest_version":2,"product":"mote","channel":"stable","key_id":"sparkle-test","updated_at":"2026-11-18T04:48:54Z","platforms":{"macos":{"version":"1.0.1","build":0,"min_os":"14.0","artifacts":{"dmg":{"url":"https://example.test/mote.dmg","size":14,"sha256":"abc"}}}},"signature":"ejXfgoGkkNoNjAlNYBPrZqZlu3bR7gdphf+9GVIjGZx27iCwRFf6g3lkQkCkyDsXMqbY6490wIJJzzrP24krCg=="})manifest";
+
+// Sparkle 2 的 SUPublicEDKey（native/CMakeLists.txt 的 MOTE_SPARKLE_PUBKEY 默认值）。
+static const char kSparklePublicKeyBase64[] =
+    "HgCDvW0MQ32HFguQ/jW5fVtQh74lBsXMsyfo0sRLH1Y=";
+
 static void testVerifySignature()
 {
     std::string error;
@@ -624,6 +654,16 @@ static void testVerifySignature()
     // 签名验证通过（craft 向量 + manifest_v2.py 产出的两平台清单）
     CHECK(mote::verifyUpdateManifestSignature(kCraftedManifest, kTestPublicKey, &error));
     CHECK(mote::verifyUpdateManifestSignature(kSignedManifest, kTestPublicKey, &error));
+
+    // 双密钥：第二把密钥签的清单只能用第二把公钥验过；两把密钥不可互换
+    CHECK(mote::verifyUpdateManifestSignature(kSecondSignedManifest, kSecondPublicKey, &error));
+    CHECK(!mote::verifyUpdateManifestSignature(kSecondSignedManifest, kTestPublicKey, &error));
+    CHECK(!mote::verifyUpdateManifestSignature(kSignedManifest, kSecondPublicKey, &error));
+
+    // 生产清单密钥与 Sparkle SUPublicEDKey 是两把独立密钥（字节不同、均为 32 字节）
+    const std::vector<std::uint8_t> sparkleKey = mote::base64Decode(kSparklePublicKeyBase64);
+    CHECK_EQ(sparkleKey.size(), static_cast<size_t>(32));
+    CHECK(std::memcmp(sparkleKey.data(), mote::kUpdateManifestPublicKey, 32) != 0);
 
     // 篡改清单任一值都失败
     std::string tampered = kSignedManifest;
@@ -1487,6 +1527,17 @@ static void testUpdateEngine()
         CHECK(spec.body.find("安装过程会退出并重新打开 Mote。") != std::string::npos);
         CHECK(spec.notes_url == "https://example.test/notes");
         CHECK(spec.allow_later && !spec.force);
+    }
+
+    // 7b) notes_url 缺席：PromptSpec 保持空串，UI 不构造死链
+    {
+        FakeFetcher fetcher; FakeStore store; FakeUi ui; FakeInstaller installer;
+        auto engine = makeEngine(fetcher, store, ui, installer);
+        engine.checkNow(std::time(nullptr));
+        fetcher.respond(200,
+            R"({"platforms":{"macos":{"version":"9.9.9","artifacts":{"dmg":{"url":"https://example.test/a.dmg","size":1}}}}})");
+        CHECK_EQ(ui.prompts.size(), static_cast<size_t>(1));
+        CHECK(ui.prompts[0].notes_url.empty());
     }
 
     // 8) preflight 拦截（如 mac Translocation）：只提示，不弹更新框、不记跳过
