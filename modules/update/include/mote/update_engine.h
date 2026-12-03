@@ -88,6 +88,8 @@ struct UpdateEngineConfig {
     std::string os_label;          // 提示文案用系统名："macOS" / "Windows"
     long long current_build = 0;   // 本机构建号；0 表示跳过 build 比较
     std::string install_note;      // 弹窗尾部的安装行为说明（平台语义不同）
+    // Fenestra macOS 使用顶层含 .app 的 zip 自动交换；旧 macOS 壳仍使用 dmg/Sparkle。
+    bool prefer_macos_app_zip = false;
     std::time_t check_interval = 24 * 60 * 60; // 后台检查节流间隔
     // 清单验签可插拔：默认走编译期内嵌公钥的 Ed25519 验签；单测注入假验签。
     std::function<bool(const std::string &text, std::string *error)> verifier;

@@ -57,7 +57,7 @@ void setError(std::string *error, const char *message)
         *error = message;
 }
 
-// 解析一个已知 artifacts key（dmg / setup / portable）。缺席的 key 保持空，
+// 解析一个已知 artifacts key（dmg / zip / setup / portable）。缺席的 key 保持空，
 // 是否必填由调用方按平台规则判断；未知 key 由调用方根本不来问，天然忽略。
 bool parseArtifact(const JsonValue &artifacts, std::string_view key, UpdateArtifact *out,
                    std::string *error)
@@ -140,14 +140,16 @@ bool parseUpdateManifest(std::string_view text, UpdatePlatform platform, UpdateM
         return false;
     }
     if (!parseArtifact(*artifacts, "dmg", &out.dmg, error)
+        || !parseArtifact(*artifacts, "zip", &out.macos_zip, error)
         || !parseArtifact(*artifacts, "setup", &out.setup, error)
         || !parseArtifact(*artifacts, "portable", &out.portable, error))
         return false;
 
-    // 平台必填产物：macOS 至少 dmg，Windows 至少 setup 或 portable 之一
+    // 平台必填产物：macOS 至少 dmg 或 zip（具体由客户端安装形态再判定），
+    // Windows 至少 setup 或 portable 之一。
     if (platform == UpdatePlatform::Macos) {
-        if (out.dmg.url.empty()) {
-            setError(error, "更新清单缺少 dmg 产物");
+        if (out.dmg.url.empty() && out.macos_zip.url.empty()) {
+            setError(error, "更新清单至少需要 dmg 或 zip 产物");
             return false;
         }
     } else if (out.setup.url.empty() && out.portable.url.empty()) {
@@ -253,7 +255,8 @@ bool mandatoryActive(const UpdateManifest &manifest, std::time_t now)
 
 UpdateDecision decideUpdate(const UpdateManifest &manifest, UpdatePlatform platform,
                             std::string_view currentVersion, std::string_view currentOs,
-                            long long currentBuild, std::string_view installId)
+                            long long currentBuild, std::string_view installId,
+                            bool preferMacAppZip)
 {
     if (manifest.version.empty())
         return UpdateDecision::Invalid;
@@ -261,7 +264,7 @@ UpdateDecision decideUpdate(const UpdateManifest &manifest, UpdatePlatform platf
     // 平台产物必须存在，否则清单不可用（与解析的必填规则一致，双保险）
     const UpdateArtifact *artifact = nullptr;
     if (platform == UpdatePlatform::Macos) {
-        artifact = &manifest.dmg;
+        artifact = preferMacAppZip ? &manifest.macos_zip : &manifest.dmg;
     } else {
         artifact = !manifest.portable.url.empty() ? &manifest.portable : &manifest.setup;
     }

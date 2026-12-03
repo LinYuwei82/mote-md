@@ -199,6 +199,8 @@ static void testUpdate()
                            "notes_url":"https://dl.xiaotu.online/mote/release-notes-1.0.1.html",
                            "artifacts":{"dmg":{"url":"https://dl.xiaotu.online/mote/mote-1.0.1-macos-arm64.dmg",
                                                "size":1794986,"sha256":"abc"},
+                                        "zip":{"url":"https://dl.xiaotu.online/mote/mote-1.0.1-macos-arm64.zip",
+                                               "size":1790000,"sha256":"zip-sha"},
                                         "future":{"url":"https://dl.xiaotu.online/mote/ignored"}}},
                   "windows":{"version":"1.0.2","build":202611180530,"min_os":"10.0",
                              "artifacts":{"setup":{"url":"https://dl.xiaotu.online/mote/mote-1.0.2-win64-setup.exe",
@@ -214,6 +216,10 @@ static void testUpdate()
              std::string("https://dl.xiaotu.online/mote/mote-1.0.1-macos-arm64.dmg"));
     CHECK_EQ(manifest.dmg.size, 1794986LL);
     CHECK_EQ(manifest.dmg.sha256, std::string("abc"));
+    CHECK_EQ(manifest.macos_zip.url,
+             std::string("https://dl.xiaotu.online/mote/mote-1.0.1-macos-arm64.zip"));
+    CHECK_EQ(manifest.macos_zip.size, 1790000LL);
+    CHECK_EQ(manifest.macos_zip.sha256, std::string("zip-sha"));
     CHECK(manifest.setup.url.empty());
     CHECK(manifest.portable.url.empty());
 
@@ -259,7 +265,7 @@ static void testUpdate()
     CHECK(!mote::parseUpdateManifest(
         R"({"platforms":{"macos":{"version":"1.0.0","artifacts":{}}}})",
         UpdatePlatform::Macos, manifest, &error));
-    CHECK_EQ(error, std::string("更新清单缺少 dmg 产物"));
+    CHECK_EQ(error, std::string("更新清单至少需要 dmg 或 zip 产物"));
     CHECK(!mote::parseUpdateManifest(
         R"({"platforms":{"windows":{"version":"1.0.0","artifacts":{"dmg":{"url":"https://x"}}}}})",
         UpdatePlatform::Windows, manifest, &error));
@@ -297,6 +303,20 @@ static void testUpdate()
           == UpdateDecision::UpToDate);
     CHECK(mote::decideUpdate(macAvailable, UpdatePlatform::Macos, "1.0.0", "13.6", 0)
           == UpdateDecision::UnsupportedSystem);
+
+    // Fenestra 只接受 app zip；只有 dmg 的旧清单不能触发其自动安装。
+    CHECK(mote::decideUpdate(macAvailable, UpdatePlatform::Macos, "1.0.0", "14.0", 0, {}, true)
+          == UpdateDecision::Invalid);
+    UpdateManifest zipOnly;
+    CHECK(mote::parseUpdateManifest(
+        R"json({"platforms":{"macos":{"version":"1.0.1",
+                 "artifacts":{"zip":{"url":"https://x/a.zip"}}}}})json",
+        UpdatePlatform::Macos, zipOnly, nullptr));
+    CHECK(mote::decideUpdate(zipOnly, UpdatePlatform::Macos, "1.0.0", "14.0", 0)
+          == UpdateDecision::Invalid);
+    CHECK(mote::decideUpdate(zipOnly, UpdatePlatform::Macos, "1.0.0", "14.0", 0, {}, true)
+          == UpdateDecision::Available);
+
     // 同版本重发：远端 build 更大才提示（与另两仓共用向量表）
     UpdateManifest macBuild;
     CHECK(mote::parseUpdateManifest(

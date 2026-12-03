@@ -1,5 +1,6 @@
 #include "mote/update_fenestra.h"
 
+#include "core/base64.h"
 #include "core/json.h"
 #include "mote/verify_signature.h"
 

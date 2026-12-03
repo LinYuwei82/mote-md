@@ -200,7 +200,7 @@ void UpdateEngine::handleDecision(bool interactive, const UpdateManifest &manife
     const std::string id = installId();
     const UpdateDecision decision =
         decideUpdate(manifest, config_.platform, config_.current_version, config_.current_os,
-                     config_.current_build, id);
+                     config_.current_build, id, config_.prefer_macos_app_zip);
     log("current=%s latest=%s os=%s decision=%d", config_.current_version.c_str(),
         manifest.version.c_str(), config_.current_os.c_str(), static_cast<int>(decision));
 
