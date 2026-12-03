@@ -19,6 +19,7 @@ blockquote{border-left:4px solid #ddd;margin:1em 0;padding:0 16px;color:#666}
 <li><strong>首次启动引导（只弹一次）</strong>：首次启动时（或检测到 <code>.md</code> 当前默认程序不是 Mote 时）给出一次提示，点击后打开系统「默认应用」设置页——Windows 11 打开 <code>ms-settings:defaultapps</code>，Windows 10 打开「默认应用」控制面板页。引导只展示一次，不会每次启动都弹。</li>
 <li><strong>默认程序需要用户手动选一次</strong>：受 Windows 默认程序保护机制限制，应用无法静默把自己设为 <code>.md</code> 的默认打开方式，需要在系统设置里由用户手动选择一次 Mote。设置完成后，双击 <code>.md</code> 会直接进入 Mote，只打开一个带文件的窗口。</li>
 <li><strong>覆盖安装与卸载清理</strong>：从 1.0.37 / 1.0.39 覆盖升级时，会清理旧版遗留的无效 <code>UserChoiceLatest</code> 写入；卸载时一并清除 ProgID 与 <code>OpenWithProgids</code> 注册项，不留残留键。</li>
+<li><strong>Fenestra macOS PDF 导出与旧壳版式一致</strong>：改为复用旧壳的 A4 分页导出，导出前进入打印态并隐藏状态栏，按安全切点分页，表格、代码块和图片不跨页；同一份样张与旧壳 5 页 A4 逐页像素一致。</li>
 </ul>
 <h3>下载</h3>
 <table>

@@ -2,14 +2,11 @@
 
 ## 结论
 
-**不可接受。** 用同一份代表性文档实测，Fenestra 版导出的 PDF 与旧壳（按 Typora A4 样张分页）存在结构性差异：
+**修复后通过（2026-12-03）。** Fenestra 壳已不再走框架的整页 `export_pdf`，而是与旧壳共用 `shell/mac/pdf_export.mm`：导出前进入 `body.pdf-export`，按安全切点分页，逐页抓取后拼成 A4。用同一份 `welcome.md` 重新导出，**5 页 A4，逐页渲染与旧壳基线逐像素一致**，页边距、正文字体/字号、代码字体、表格与图片分页、无 UI 残留均对齐。复验数据与可重复命令见下文「修复后复验」。
 
-- 旧壳输出 **5 页 A4（595.28 × 841.89 pt）**，按安全切点分页；Fenestra 输出 **1 页 1165 × 6366 pt** 的连续页面。
-- 旧壳使用导出态打印样式（Open Sans + PingFang SC + Courier，正文 10.33 pt，正文宽 520.08 pt）；Fenestra 使用屏幕样式（SFNS + PingFang UI Display + JetBrains Mono，正文 16.5 / 15.68 pt，内容列宽 704.4 pt）。
-- Fenestra 导出结果底部包含应用状态栏「正在导出 PDF…中文 972 字 · 英文 349 词」，旧壳不会包含。
-- Fenestra 页面宽 1165 pt，大于 A4 纸宽 595.28 pt；按 A4 直接打印会裁切，或缩放约 51% 后才放得下，分页位置也不可控。
+### 修复前结论（历史记录）
 
-因此当前不能宣称 Fenestra 的 PDF 与 Typora 等价，也不能沿用「A4 多页」的用户承诺。必须补齐下文列出的项目后重新验收。
+修复前 Fenestra 版导出为 **1 页 1165 × 6366 pt** 连续页面，无 A4 页边距/分页，使用屏幕字体并包含状态栏，**不可接受**。修复前的差异与补齐项保留在下方，作为基线记录。
 
 ## 复现依据
 
@@ -56,8 +53,9 @@ open -n -a /Volumes/MoteFenestra/MoteFenestra.app \
 
 | 文件 | 页数 | 页面尺寸 | 大小 | PDF 版本 | SHA256 |
 | --- | --- | --- | --- | --- | --- |
-| [旧壳 PDF](pdf-parity/old-shell-1.0.40-welcome.pdf) | 5 | 595.28 × 841.89 pt（A4） | 165,568 B | 1.3 | `15d65815bc49bda03aa0bd8707bb61cc454526b2f1dcec2d7a6fa5771ac4fe4e` |
-| [Fenestra PDF](pdf-parity/fenestra-1.0.40-welcome.pdf) | 1 | 1165 × 6366 pt | 219,622 B | 1.4（Quartz） | `d7f08a26465b5100768dce33e7674177a07d2cb2294c3862359f161ca611518d` |
+| [旧壳 PDF（基线）](pdf-parity/old-shell-1.0.40-welcome.pdf) | 5 | 595.28 × 841.89 pt（A4） | 165,568 B | 1.3 | `15d65815bc49bda03aa0bd8707bb61cc454526b2f1dcec2d7a6fa5771ac4fe4e` |
+| [Fenestra 修复前 PDF](pdf-parity/fenestra-before-1.0.40-welcome.pdf) | 1 | 1165 × 6366 pt | 219,622 B | 1.4（Quartz） | `d7f08a26465b5100768dce33e7674177a07d2cb2294c3862359f161ca611518d` |
+| [Fenestra 修复后 PDF](pdf-parity/fenestra-fixed-1.0.40-welcome.pdf) | 5 | 595.28 × 841.89 pt（A4） | 165,568 B | 1.3 | `c1d740e37ce7fdcb532c657f4070c18a07ee3586c08de68a2e9eaaee3551653c` |
 
 ## 逐项对比
 
@@ -121,6 +119,72 @@ open -n -a /Volumes/MoteFenestra/MoteFenestra.app \
    - PDF 中无状态栏文字；正文使用 Open Sans / PingFang SC 10.33 pt，代码使用 Courier 9.30 pt。
    - 与旧壳 PDF 逐页比对页边距、分页位置、字体与元素完整性。
 
+## 修复后复验（2026-12-03）
+
+### 实现方式
+
+- Fenestra target 直接编译旧壳的 `shell/mac/pdf_export.mm`；`requestPdfExport` 调用 `MoteExportPdf(_webViewBridge, path, ...)`，不再调用框架的整页 `export_pdf`。
+- 导出链路与旧壳一致：`pdfContentReady()` 等待图片/字体/图表 → `pdfBegin()` 进入 `body.pdf-export` 并取安全切点 → 分段 `createPDF` → `pdfAssemble()` 拼成 A4。
+- 检查后确认 Fenestra 壳已经通过 `_webViewBridge` 持有 `WKWebView`，因此**不需要修改 Fenestra 框架**；此前评估的 `export_pdf_rect` 方案未采用，框架工作树保持干净。
+
+### 与基线的逐项对照
+
+| 项目 | 旧壳 1.0.40 基线 | Fenestra 修复后 | 结果 |
+| --- | --- | --- | --- |
+| 页数/纸张 | 5 页，595.28 × 841.89 pt | 5 页，595.28 × 841.89 pt | 一致 |
+| 第 1 页边距（左/上） | 37.60 / 54.46 pt | 37.60 / 54.46 pt | 一致 |
+| 正文 | Open Sans + PingFang SC，10.33 pt | 同左 | 一致 |
+| 代码 | Courier，9.30 pt | 同左 | 一致 |
+| 表格 | 整表在第 4 页 | 整表在第 4 页 | 一致 |
+| 图片 | 整图在第 5 页 | 整图在第 5 页 | 一致 |
+| UI 残留 | 无状态栏 | 无状态栏 | 一致 |
+| 110 dpi 逐页渲染 | — | 5/5 页逐像素一致 | 通过 |
+| 逐页文本层 | — | 5/5 页文本一致 | 通过 |
+
+文件大小同为 165,568 B；SHA256 与旧壳不同（`c1d740e3…` vs `15d65815…`），差异来自 PDF 交叉引用偏移/对象顺序，渲染与文本层完全一致。
+
+### 边界保护实测
+
+| 用例 | 结果 |
+| --- | --- |
+| 空文档 | 与旧壳一致，导出 1 页 A4（编辑器占位内容）；真正无正文时走「导出失败：没有可导出的正文」 |
+| 120 行长表格 | 5 页 A4，120 行全部保留且逐像素与旧壳一致，单元格不被劈开 |
+| 200 × 4000 超大图片 | 3 页 A4，图片整体缩放到第 2 页，不跨页、不裁切，逐像素与旧壳一致 |
+| 超过 200 页 / 超过 13800 px 单块 | 保留旧壳检查：「文档过长，无法完整导出」/「文档中有超高元素，无法完整导出」 |
+
+### 可重复验收
+
+```bash
+# 基线：docs/pdf-parity/old-shell-1.0.40-welcome.pdf
+# 候选：重新导出的 Fenestra PDF
+python3 tools/dev/pdf_layout_check.py \
+  docs/pdf-parity/old-shell-1.0.40-welcome.pdf \
+  docs/pdf-parity/fenestra-fixed-1.0.40-welcome.pdf
+```
+
+脚本检查页数、每页纸张尺寸、左右上下页边距、字体/字号、110 dpi 逐页渲染；输出 `RESULT: PASS` 才通过。依赖 PyMuPDF：`python3 -m pip install pymupdf`。
+
+边界用例可按下面方式复现（与报告中的结果一致）：
+
+```bash
+# 120 行长表格
+printf '| 序号 | 名称 | 说明 |\n| --- | --- | --- |\n' > /tmp/table.md
+for i in $(seq 1 120); do
+  printf '| %s | 行 %s | 这是第 %s 行。 |\n' "$i" "$i" "$i" >> /tmp/table.md
+done
+
+# 200 x 4000 超大图片
+sips -z 4000 200 resources/samples/sample-diagram.png --out /tmp/tall.png
+printf '# 超大图片\n\n![tall](/tmp/tall.png)\n' > /tmp/huge.md
+```
+
+用 `MOTE_COMMAND=exportpdf MOTE_PDF_AS=<输出.pdf> MoteFenestra.app --args <文档.md>` 分别导出后，再跑上面的脚本对比。
+
+### 仍然不达标的项
+
+- 无。当前 `welcome.md` 基线、长表格、超大图片、空文档四类用例均与旧壳逐像素一致。
+- 说明：Fenestra Windows 的 PDF 导出仍走 Chromium，不在本次 macOS 范围内；本次只对 macOS Fenestra 壳负责。
+
 ## 文档中的现状描述
 
-在补齐上述项目前，README、决策记录与技术方案中的 Fenestra PDF 描述已改为「已实测比对、当前不接受」，并链接到本报告；不再保留「尚未验证」或「A4 多页」的模糊表述。
+README、决策记录与技术方案中的 Fenestra PDF 描述已更新为「修复后通过」，并链接到本报告；不再保留「尚未验证」「A4 多页」或「当前不接受」的模糊表述。
