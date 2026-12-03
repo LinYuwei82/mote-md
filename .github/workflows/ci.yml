@@ -180,8 +180,11 @@ jobs:
       - name: 构建外壳与单测
         run: cmake --build build/fenestra-win --target MoteFenestraWin mote_core_tests win_encoding_tests update_fenestra_tests
 
+      # add_subdirectory(fenestra) 会把 Fenestra 自己的 70+ 项 CTest 用例一并注册
+      # （其 enable_testing 无条件执行），本 job 只构建 Mote 三个测试可执行文件，
+      # 必须用 -R 限定范围，否则 CTest 会去找未构建的 e2e/gui 用例判 Not Run。
       - name: 单元测试
-        run: ctest --test-dir build/fenestra-win --output-on-failure
+        run: ctest --test-dir build/fenestra-win -R "^(mote_core_tests|win_encoding_tests|update_fenestra_tests)$" --output-on-failure
 
       - name: 产物冒烟检查
         shell: bash
