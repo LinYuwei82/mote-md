@@ -34,7 +34,6 @@ typedef NS_ENUM(NSInteger, MoteFenestraAfterSave) {
     MoteFenestraAfterSaveOpenPath,
     MoteFenestraAfterSaveNewDocument,
     MoteFenestraAfterSaveClose,
-    MoteFenestraAfterSaveTerminate,
     MoteFenestraAfterSaveExportPdf,
     MoteFenestraAfterSaveDropText,
 };
@@ -676,9 +675,6 @@ private:
     case MoteFenestraAfterSaveClose:
         [_windowBridge performClose:nil];
         break;
-    case MoteFenestraAfterSaveTerminate:
-        [NSApp terminate:nil];
-        break;
     case MoteFenestraAfterSaveExportPdf:
         [self exportPdf];
         break;
@@ -1030,18 +1026,9 @@ private:
 
 #pragma mark - 生命周期
 
-- (BOOL)applicationShouldTerminate
+- (BOOL)isDirty
 {
-    if (!_controller->dirty())
-        return YES;
-    const MoteSaveChoice choice = MoteConfirmUnsaved([self displayName]);
-    if (choice == MoteSaveChoiceCancel)
-        return NO;
-    if (choice == MoteSaveChoiceDiscard)
-        return YES;
-    _afterSave = MoteFenestraAfterSaveTerminate;
-    _controller->requestSnapshot();
-    return NO;
+    return _controller && _controller->dirty();
 }
 
 - (void)windowWillClose:(NSNotification *)notification

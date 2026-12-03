@@ -48,7 +48,8 @@ extern NSNotificationName const MoteFenestraWindowWillCloseNotification;
 - (void)performCommandWithTag:(NSInteger)tag;
 - (void)updateMenuStates;
 
-- (BOOL)applicationShouldTerminate;
+// 与 NSWindow.documentEdited 同源：直接读 EditorController 的脏标记。
+- (BOOL)isDirty;
 - (BOOL)isShowingPath:(NSString *)path;
 
 @property(nonatomic, readonly) NSWindow *nativeWindow;

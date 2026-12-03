@@ -39,6 +39,7 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
 @property(nonatomic, strong) NSMutableArray<MoteFenestraShell *> *shells;
 @property(nonatomic, strong) id keyMonitor;
 @property(nonatomic) BOOL launched;
+@property(nonatomic) BOOL forceTerminate;
 @property(nonatomic, copy) NSArray<NSString *> *pendingPaths;
 - (void)bootWithStartupPaths:(NSArray<NSString *> *)paths;
 - (void)performCommandTag:(NSInteger)tag;
@@ -208,11 +209,36 @@ std::unique_ptr<fns::kernel::Runtime> gRuntime;
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender
 {
     (void)sender;
+    // 用户已确认退出：不再拦截，直接放行。
+    if (self.forceTerminate)
+        return NSTerminateNow;
+
+    // 任一窗口有未保存修改就先拦下（dirty 语义与 documentEdited 同源，
+    // 都来自 EditorController）。这里不问保存/不保存，只给一次取消机会。
+    MoteFenestraShell *dirtyShell = nil;
     for (MoteFenestraShell *shell in [self.shells copy]) {
-        if (![shell applicationShouldTerminate])
-            return NSTerminateCancel;
+        if ([shell isDirty]) {
+            dirtyShell = shell;
+            break;
+        }
     }
-    return NSTerminateNow;
+    if (!dirtyShell)
+        return NSTerminateNow;
+
+    [dirtyShell show];
+    NSAlert *alert = [[NSAlert alloc] init];
+    alert.messageText = @"有未保存的文档，确定退出吗？";
+    [alert addButtonWithTitle:@"退出"];
+    [alert addButtonWithTitle:@"取消"];
+    if ([alert runModal] != NSAlertFirstButtonReturn)
+        return NSTerminateCancel;
+
+    // 确认后置 force，再走一次终止流程；第二次由上面的分支直接返回 Now。
+    self.forceTerminate = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSApp terminate:nil];
+    });
+    return NSTerminateCancel;
 }
 
 - (void)application:(NSApplication *)application openFiles:(NSArray<NSString *> *)paths
