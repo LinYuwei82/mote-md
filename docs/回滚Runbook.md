@@ -40,17 +40,34 @@ python3 tools/release/manifest_v2.py resign --manifest /tmp/manifest-live.json \
 python3 tools/release/manifest_v2.py verify --manifest /tmp/manifest-live.json \
   --pub-hex $(python3 tools/release/manifest_v2.py pubkey --key $KEY | sed 's/.*：//')
 
-# ④ 上传覆盖（OSS 直连，上传即生效）
+# ③b 仅 Mote：由重签后的同一正文重新生成信封并交叉验证。
+#     小兔 / DevCard 跳过本步及下方所有 manifest.sig 步骤。
+python3 tools/release/manifest_envelope.py generate \
+  --manifest /tmp/manifest-live.json --out /tmp/manifest-live.sig --key $KEY
+
+# ④ 上传覆盖（OSS 直连，上传即生效）。Mote 必须同时上传两个对象；
+#    两个对象不是原子切换，操作要连续完成并立即做 ⑤。
 ossutil -c ~/.config/xiaotu-updates/.env cp /tmp/manifest-live.json \
   oss://xiaotu-update-sz/$PRODUCT_DIR/updates/stable/manifest.json \
   -f
+ossutil -c ~/.config/xiaotu-updates/.env cp /tmp/manifest-live.sig \
+  oss://xiaotu-update-sz/$PRODUCT_DIR/updates/stable/manifest.sig -f
+# .sig 也应设置 Cache-Control: no-cache, max-age=60、Content-Type: application/json；
+# 若你的 ossutil 版本使用 meta 参数而非 headers，请按本机 ossutil 帮助设置。
 
 # ⑤ 线上校验
 curl -fsSL https://dl.xiaotu.online/$PRODUCT_DIR/updates/stable/manifest.json \
   -o /tmp/manifest-after.json
 python3 tools/release/manifest_v2.py verify --manifest /tmp/manifest-after.json \
   --pub-hex $(python3 tools/release/manifest_v2.py pubkey --key $KEY | sed 's/.*：//')
+# 仅 Mote：同时下载并验证信封与旧清单一致。
+curl -fsSL https://dl.xiaotu.online/$PRODUCT_DIR/updates/stable/manifest.sig \
+  -o /tmp/manifest-after.sig
+python3 tools/release/manifest_envelope.py verify \
+  --envelope /tmp/manifest-after.sig --manifest /tmp/manifest-after.json --key $KEY
 ```
+
+> **Mote 双写窗口**：OSS 的两个对象不是原子切换。先覆盖 `manifest.json`、后覆盖 `manifest.sig` 时，新版可能短暂继续执行旧信封策略，旧客户端/下载页则可能提前看到新 JSON；反过来先传 sig 亦然。每份响应都能独立通过签名验证，因此不会仅因双写顺序触发验签失败，但灰度/强更状态可能短暂不一致。紧急操作应尽快连续上传两个对象，并在 ⑤ 做双对象一致性校验。
 
 ### 1b. 改 rollout_percent（灰度放量）
 
@@ -141,7 +158,17 @@ python3 tools/release/manifest_v2.py resign --manifest /tmp/manifest-rollback.js
   --notes-url https://dl.xiaotu.online/$PRODUCT_DIR/release-notes-rollback.html
 
 # ④ 自验签 + 上传（同场景一的步骤 ③④）
-# ⑤ 线上校验：客户端会从清单看到 platform.version 下降
+# ④b 仅 Mote：从回滚 JSON 重新生成信封，两个对象都要上传。
+python3 tools/release/manifest_envelope.py generate \
+  --manifest /tmp/manifest-rollback.json --out /tmp/manifest-rollback.sig --key $KEY
+ossutil -c ~/.config/xiaotu-updates/.env cp /tmp/manifest-rollback.json \
+  oss://xiaotu-update-sz/$PRODUCT_DIR/updates/stable/manifest.json -f
+ossutil -c ~/.config/xiaotu-updates/.env cp /tmp/manifest-rollback.sig \
+  oss://xiaotu-update-sz/$PRODUCT_DIR/updates/stable/manifest.sig -f
+
+# ⑤ 线上校验：两个清单都验证；客户端会从清单看到 platform.version 下降。
+#    注意：现有版本比较会把“版本下降”视为已是最新，并非强制降级安装；
+#    真正撤回问题版本还需暂停灰度/撤下产物并提供手动下载。
 ```
 
 **回滚后必须做：**

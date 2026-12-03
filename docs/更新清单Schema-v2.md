@@ -184,9 +184,13 @@ DevCard Windows 发版前验证工具：`dev_card_cpp/tools/release/verify_build
 3. Ed25519 私钥对 canonical bytes 签名，base64 标准编码写入 `signature`；
 4. 验签方按同样规则重算 canonical bytes 后 `verify`。
 
-> **2026-12-03 签名信封决策边界**：本节描述的是 mote 现行 v2 的“内嵌 `signature` + canonical JSON”方案，不是 Fenestra updater 与 mdpad 已采用的独立 `manifest.sig` 信封。独立信封形如 `{"payload":"<原始 payload 字节的 base64>","signature":"<64 字节 Ed25519 签名的 base64>","key_id":"..."}`，签名覆盖解码后的原始字节，验签通过后才解析 payload/profile；两种格式不能只改字段名混用。
+> **2026-12-03 Mote 双格式现状（已批准迁移）**：`manifest.json` 继续保留上述“内嵌 `signature` + canonical JSON”旧格式，供存量客户端和下载页使用；新版 Mote 同时支持并优先请求同目录 `manifest.sig` 独立信封。小兔、DevCard 不随本次迁移，仍只使用 `manifest.json`。
 >
-> mote 是否迁移到独立信封尚未完成兼容决策：存量客户端只认当前 `manifest.json`，不得直接停发或改变签名覆盖范围。迁移前必须确认双发/回退与旧版本覆盖，或明确要求手动升级。当前 `modules/update-fenestra/src/update_fenestra.cpp` 仍实现内嵌签名验签，不能记成已迁移。这里的“签名信封”也与 Fenestra IPC Error 帧的 `{code, detail?}` 错误信封无关，后者属于命令错误协议。
+> Mote 信封为 `{"payload":"<base64>","signature":"<base64>","key_id":"..."}`。其中 payload 是**去掉旧顶层 `signature` 后的 v2 对象的 canonical bytes**（即上述排序、紧凑 UTF-8 编码结果），不是整份旧 `manifest.json`，也不含嵌套的旧 `signature`。因此同一正文的两种格式可复用同一 Ed25519 签名；客户端对解码后的 payload 原始字节验签，不再为信封重排 JSON，验签通过后才解析业务字段。发布转换与交叉核对使用 `tools/release/manifest_envelope.py`。
+>
+> **请求与回退顺序**：新版从编译期 `manifest.json` 地址推导同目录 `manifest.sig`（保留 query），先请求信封；仅网络错误、超时、非 2xx 或 HTTP 200 空 body 才回退一次 `manifest.json`。HTTP 200 且 body 非空时，JSON/Base64/key id/签名/payload 任一失败都直接终止，不回退，以免掩盖信封篡改或发布错误。安装前复验使用本次收到的原始信封或旧 JSON，并重新提取已验签 payload；Sparkle 自身 appcast/EdDSA 验证不变。
+>
+> 双写 OSS 不是跨对象原子事务；发布后必须按《回滚 Runbook》同时恢复两个对象。当前不设定停发 `manifest.json` 或退役旧格式的日期。这里的“签名信封”与 Fenestra IPC Error 帧的 `{code, detail?}` 错误信封无关。
 
 - 三家各自一把 Ed25519 私钥，私钥路径不变（见[发布工作流](./发布工作流.md) 2.1 节）。
 - `key_id` 随公钥一同编译进客户端；轮换密钥 = 新 `key_id` + 新公钥随下一个客户端版本发布。
