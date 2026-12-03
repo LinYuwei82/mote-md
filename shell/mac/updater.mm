@@ -285,6 +285,9 @@ std::string ResolveManifestUrl()
 
 #if MOTE_HAS_SPARKLE
 @interface MoteUpdater () <SPUUpdaterDelegate>
+// 供前方 buildEngine 注入的安装回调调用；无 Sparkle 时声明、方法与调用
+// 都由 MOTE_HAS_SPARKLE 排除。
+- (SPUStandardUpdaterController *)sparkleController;
 @end
 #endif
 
@@ -339,9 +342,11 @@ std::string ResolveManifestUrl()
     _store = std::make_unique<MacStore>();
     _ui = std::make_unique<MacUi>();
     _installer = std::make_unique<MacInstaller>();
+#if MOTE_HAS_SPARKLE
     _installer->triggerSparkle = [self] {
         [[[self sparkleController] updater] checkForUpdates];
     };
+#endif
 
     mote::UpdateEngineConfig config;
     config.platform = mote::UpdatePlatform::Macos;
