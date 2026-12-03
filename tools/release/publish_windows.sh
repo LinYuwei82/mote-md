@@ -2,7 +2,7 @@
 # Mote · Windows 在线更新发布（OSS 清单，更新清单 Schema v2）
 #
 # 输入：绿色包 zip（必需）+ 安装包 setup.exe（可选）
-# 动作：生成 Ed25519 签名的 manifest.json（v2）→ 上传 dl.xiaotu.online → 线上门禁
+# 动作：生成 Ed25519 签名的 manifest.json（v2）+ 同源 manifest.sig 信封 → 上传 → 线上门禁
 #
 # 与 macOS 的分工：
 #   Windows 不用 Sparkle，客户端（shell/win/updater_win.cpp）自己读 manifest.json、
@@ -121,6 +121,9 @@ ZIP_URL="$CDN_DOMAIN/$PRODUCT_DIR/$V2_ZIP_NAME"
 
 MANIFEST_KEY="$PRODUCT_DIR/updates/$CHANNEL/manifest.json"
 MANIFEST_URL="$CDN_DOMAIN/$MANIFEST_KEY"
+ENVELOPE_LOCAL="$REPO_ROOT/dist/manifest.sig"
+ENVELOPE_KEY="$PRODUCT_DIR/updates/$CHANNEL/manifest.sig"
+ENVELOPE_URL="$CDN_DOMAIN/$ENVELOPE_KEY"
 
 echo "===== Mote Windows 发布 · $VERSION / build $BUILD / $CHANNEL ====="
 echo "绿色包：    $ZIP_PATH ($ZIP_SIZE B)"
@@ -180,6 +183,8 @@ python3 "$MANIFEST_V2_PY" "${MANIFEST_ARGS[@]}"
 echo "  已生成：$MANIFEST_LOCAL"
 [ -n "$NOTES_URL" ] && echo "  notes_url: $NOTES_URL" || echo "  notes_url: (未设置)"
 PUB_HEX="$(python3 "$MANIFEST_V2_PY" pubkey --key "$SIGN_KEY" | sed 's/.*：//')"
+python3 "$REPO_ROOT/tools/release/manifest_envelope.py" generate \
+  --manifest "$MANIFEST_LOCAL" --out "$ENVELOPE_LOCAL" --key "$SIGN_KEY"
 
 # ---- ② 发布门禁（三仓库共用 tools/release/guard.py，v2 规则）----
 GUARD_PY="${GUARD_PY:-$REPO_ROOT/tools/release/guard.py}"
@@ -239,6 +244,8 @@ else
   fi
   oss_upload "$MANIFEST_LOCAL" "$MANIFEST_KEY" \
     "no-cache, max-age=60" "application/json"
+  oss_upload "$ENVELOPE_LOCAL" "$ENVELOPE_KEY" \
+    "no-cache, max-age=60" "application/json"
 fi
 
 # ---- ④ 线上校验 ----
@@ -246,6 +253,9 @@ echo ""
 echo "===== ④ 线上校验"
 if [ "$SKIP_UPLOAD" = "true" ]; then
   echo "  （跳过）本地清单：$MANIFEST_LOCAL"
+  echo "  （跳过）本地信封：$ENVELOPE_LOCAL"
+  python3 "$REPO_ROOT/tools/release/manifest_envelope.py" verify \
+    --envelope "$ENVELOPE_LOCAL" --manifest "$MANIFEST_LOCAL" --key "$SIGN_KEY"
 else
   CODE="$(curl -s -o /tmp/mote-win-manifest-check.json -w '%{http_code}' "$MANIFEST_URL")"
   echo "  GET $MANIFEST_URL → HTTP $CODE"
@@ -256,7 +266,18 @@ else
   else
     echo "  ✗ 线上 manifest.json 异常，请检查上传结果（OSS 直连无 CDN，源站即时生效）"
   fi
-  rm -f /tmp/mote-win-manifest-check.json
+  CODE="$(curl -s -o /tmp/mote-win-manifest-check.sig -w '%{http_code}' "$ENVELOPE_URL")"
+  echo "  GET $ENVELOPE_URL → HTTP $CODE"
+  if [ "$CODE" = "200" ] && curl -fsS "$MANIFEST_URL" -o /tmp/mote-win-manifest-check.json; then
+    python3 "$REPO_ROOT/tools/release/manifest_envelope.py" verify \
+      --envelope /tmp/mote-win-manifest-check.sig \
+      --manifest /tmp/mote-win-manifest-check.json --key "$SIGN_KEY" \
+      && echo "  ✓ 线上 manifest.sig 签名及与 manifest.json 的一致性通过" \
+      || echo "  ✗ 线上 manifest.sig 异常，请立即同步双清单或回滚"
+  else
+    echo "  ✗ 线上 manifest.sig 不可访问或旧清单无法再次下载"
+  fi
+  rm -f /tmp/mote-win-manifest-check.sig /tmp/mote-win-manifest-check.json
   echo "  -- 统一门禁 verify-live --"
   python3 "$GUARD_PY" verify-live "${GUARD_ARGS[@]}"
 fi

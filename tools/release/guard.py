@@ -544,46 +544,48 @@ def check_mac_embed(path: Path, product: str, channel: str, base: str, version: 
                 die(f"DMG 内嵌 App 未通过 spctl Gatekeeper 评估：\n    {combined}\n"
                     "    期望 source=Notarized Developer ID（已公证的 Developer ID 签名）")
             ok(f"DMG 内 App 签名/公证：{combined.splitlines()[0] if combined else 'Notarized Developer ID'}")
+
+            got = str(info.get("CFBundleShortVersionString", ""))
+            if got != version:
+                die(f"DMG 内版本 {got} 与文件名版本 {version} 不一致")
+            # CFBundleVersion（构建号）必须是纯数字 > 0（与 ShortVersionString 分离）
+            got_build = str(info.get("CFBundleVersion", ""))
+            if not got_build.isdigit() or int(got_build) <= 0:
+                die(f"DMG 内 CFBundleVersion（{got_build}）必须是纯数字 > 0；"
+                    "CMake 需传 -DMOTE_BUILD=<数字>（package_macos.sh 已强制）")
+            ok(f"DMG 内嵌版本/build：{got} / {got_build}")
+            feed = str(info.get("SUFeedURL", ""))
+            if update_mode == "fenestra":
+                if feed or info.get("SUPublicEDKey"):
+                    die("Fenestra App 不应包含 SUFeedURL / SUPublicEDKey")
+                want_manifest = f"{base}/{manifest_v2_key(product, channel)}"
+                # 地址以编译期 UTF-8 字符串进入主可执行文件；Info.plist 不再承载它。
+                exe_name = str(info.get("CFBundleExecutable", "MoteFenestra"))
+                exe_path = app_path / "Contents" / "MacOS" / exe_name
+                if not exe_path.is_file():
+                    die(f"Fenestra App 缺少主可执行文件：{exe_path}")
+                if want_manifest.encode("utf-8") not in exe_path.read_bytes():
+                    die(f"Fenestra 可执行文件未包含清单地址：{want_manifest}")
+                frameworks = app_path / "Contents" / "Frameworks" / "Sparkle.framework"
+                if frameworks.exists():
+                    die("Fenestra App 仍携带 Sparkle.framework")
+                ok(f"Fenestra 内嵌 v2 清单地址正确（{want_manifest}）")
+            else:
+                want_feed = f"{base}/{appcast_key(product, channel)}"
+                if feed != want_feed:
+                    die(f"DMG 内 SUFeedURL 与发布地址不一致：\n    包内 {feed or '(空)'}\n    应为 {want_feed}")
+                if not info.get("SUPublicEDKey"):
+                    die("DMG 内 App 缺少 SUPublicEDKey")
+                ok(f"DMG 内嵌地址正确（{feed}）")
+            spec = product_spec(product)
+            if "XiaotuUpdateManifestURL" in spec.get("mac_extra", {}):
+                want = f"{base}/{manifest_v2_key(product, channel) if schema == 'v2' else manifest_key(product, channel, 'mac')}"
+                got_url = str(info.get("XiaotuUpdateManifestURL", ""))
+                if got_url != want:
+                    die(f"DMG 内 XiaotuUpdateManifestURL 与发布地址不一致：{got_url or '(空)'} != {want}")
         finally:
             subprocess.run(["hdiutil", "detach", mnt, "-quiet"],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    got = str(info.get("CFBundleShortVersionString", ""))
-    if got != version:
-        die(f"DMG 内版本 {got} 与文件名版本 {version} 不一致")
-    # CFBundleVersion（构建号）必须是纯数字 > 0（与 ShortVersionString 分离）
-    got_build = str(info.get("CFBundleVersion", ""))
-    if not got_build.isdigit() or int(got_build) <= 0:
-        die(f"DMG 内 CFBundleVersion（{got_build}）必须是纯数字 > 0；"
-            "CMake 需传 -DMOTE_BUILD=<数字>（package_macos.sh 已强制）")
-    ok(f"DMG 内嵌版本/build：{got} / {got_build}")
-    feed = str(info.get("SUFeedURL", ""))
-    if update_mode == "fenestra":
-        if feed or info.get("SUPublicEDKey"):
-            die("Fenestra App 不应包含 SUFeedURL / SUPublicEDKey")
-        want_manifest = f"{base}/{manifest_v2_key(product, channel)}"
-        # 地址同时以编译期 UTF-8 字符串进入主可执行文件；Info.plist 不再承载它。
-        exe_path = app_path / "Contents" / "MacOS" / "MoteFenestra"
-        if not exe_path.is_file():
-            die(f"Fenestra App 缺少主可执行文件：{exe_path}")
-        if want_manifest.encode("utf-8") not in exe_path.read_bytes():
-            die(f"Fenestra 可执行文件未包含清单地址：{want_manifest}")
-        frameworks = app_path / "Contents" / "Frameworks" / "Sparkle.framework"
-        if frameworks.exists():
-            die("Fenestra App 仍携带 Sparkle.framework")
-        ok(f"Fenestra 内嵌 v2 清单地址正确（{want_manifest}）")
-    else:
-        want_feed = f"{base}/{appcast_key(product, channel)}"
-        if feed != want_feed:
-            die(f"DMG 内 SUFeedURL 与发布地址不一致：\n    包内 {feed or '(空)'}\n    应为 {want_feed}")
-        if not info.get("SUPublicEDKey"):
-            die("DMG 内 App 缺少 SUPublicEDKey")
-        ok(f"DMG 内嵌地址正确（{feed}）")
-    spec = product_spec(product)
-    if "XiaotuUpdateManifestURL" in spec.get("mac_extra", {}):
-        want = f"{base}/{manifest_v2_key(product, channel) if schema == 'v2' else manifest_key(product, channel, 'mac')}"
-        got_url = str(info.get("XiaotuUpdateManifestURL", ""))
-        if got_url != want:
-            die(f"DMG 内 XiaotuUpdateManifestURL 与发布地址不一致：{got_url or '(空)'} != {want}")
 
 
 def check_mac_app_zip(path: Path, version: str) -> None:

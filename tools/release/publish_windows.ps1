@@ -1,7 +1,7 @@
 ﻿# Mote · Windows 在线更新发布（OSS 清单 + 绿色包 zip，更新清单 Schema v2）
 #
 # 输入：tools/package/package_windows.ps1 产出的 dist\Mote-Windows.zip
-# 动作：门禁校验 → 生成 Ed25519 签名的 manifest.json（v2）→ 上传 OSS → 线上校验
+# 动作：门禁校验 → 生成 manifest.json（v2）+ 同源 manifest.sig 信封 → 上传 OSS → 线上校验
 #
 # 与 macOS 的 publish_macos.sh 对齐：
 #   macOS   appcast.xml（Sparkle 验签）+ manifest.json（v2）→ .dmg
@@ -254,6 +254,8 @@ $DownloadUrl = "$CdnDomain/$ProductDir/$RemoteName"
 $SetupUrl = "$CdnDomain/$ProductDir/$V2SetupName"
 $ManifestKey = "$ProductDir/updates/$Channel/manifest.json"
 $ManifestUrl = "$CdnDomain/$ManifestKey"
+$EnvelopeKey = "$ProductDir/updates/$Channel/manifest.sig"
+$EnvelopeUrl = "$CdnDomain/$EnvelopeKey"
 
 Write-Host ""
 Write-Host "  zip          : $ZipFull"
@@ -273,6 +275,7 @@ Write-Host "[3/6] 生成 manifest.json（v2，Ed25519 签名）"
 $python = (Get-Command python -ErrorAction SilentlyContinue).Source
 if (-not $python) { Fail "找不到 python（manifest_v2 / guard 需要）" }
 $manifestPath = Join-Path $root "dist\manifest.json"
+$envelopePath = Join-Path $root "dist\manifest.sig"
 # platforms.windows.artifacts：portable 为默认更新包，setup 为安装版；
 # notes_url 只在本地存在 docs\release-notes-<版本>.html 时才写，并随本次发布一起上传；
 # 缺页时不写该字段，客户端就不会出现「查看完整更新说明…」的死链。
@@ -314,6 +317,9 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 if (-not (Test-Path -LiteralPath $manifestPath)) { Fail "没有找到清单：$manifestPath" }
 $pubHexLine = & $python (Join-Path $root "tools\release\manifest_v2.py") pubkey --key $signKeyPath
 $PubHex = ($pubHexLine -join "") -replace '.*：', ''
+& $python (Join-Path $root "tools\release\manifest_envelope.py") generate `
+    --manifest $manifestPath --out $envelopePath --key $signKeyPath
+if ($LASTEXITCODE -ne 0) { Fail "manifest.sig 生成/自验失败" }
 
 Write-Host ""
 Write-Host "[3.5/6] 发布门禁（guard，v2）"
@@ -358,6 +364,9 @@ bkt.put_object_from_file(os.environ["UPLOAD_ZIP_KEY"], os.environ["UPLOAD_ZIP_PA
 bkt.put_object_from_file(os.environ["UPLOAD_MANIFEST_KEY"], os.environ["UPLOAD_MANIFEST_PATH"],
                          headers={"Cache-Control": "no-cache, max-age=60",
                                   "Content-Type": "application/json"})
+bkt.put_object_from_file(os.environ["UPLOAD_ENVELOPE_KEY"], os.environ["UPLOAD_ENVELOPE_PATH"],
+                         headers={"Cache-Control": "no-cache, max-age=60",
+                                  "Content-Type": "application/json"})
 setup_key = os.environ.get("UPLOAD_SETUP_KEY")
 if setup_key:
     bkt.put_object_from_file(setup_key, os.environ["UPLOAD_SETUP_PATH"],
@@ -370,6 +379,7 @@ if notes_key:
                                       "Content-Type": "text/html; charset=utf-8"})
 print("  zip          -> " + os.environ["UPLOAD_ZIP_KEY"])
 print("  manifest.json-> " + os.environ["UPLOAD_MANIFEST_KEY"])
+print("  manifest.sig -> " + os.environ["UPLOAD_ENVELOPE_KEY"])
 if setup_key:
     print("  setup        -> " + setup_key)
 if notes_key:
@@ -381,6 +391,8 @@ if notes_key:
     $env:UPLOAD_ZIP_KEY = "$ProductDir/$RemoteName"
     $env:UPLOAD_MANIFEST_PATH = $manifestPath
     $env:UPLOAD_MANIFEST_KEY = $ManifestKey
+    $env:UPLOAD_ENVELOPE_PATH = $envelopePath
+    $env:UPLOAD_ENVELOPE_KEY = $EnvelopeKey
     if ($SetupFull) {
         $env:UPLOAD_SETUP_PATH = $SetupFull
         $env:UPLOAD_SETUP_KEY = "$ProductDir/$V2SetupName"
@@ -403,6 +415,10 @@ Write-Host ""
 Write-Host "[5/6] 线上校验"
 if ($SkipUpload) {
     Write-Host "  （跳过）本地清单：$manifestPath"
+    Write-Host "  （跳过）本地信封：$envelopePath"
+    & $python (Join-Path $root "tools\release\manifest_envelope.py") verify `
+        --envelope $envelopePath --manifest $manifestPath --key $signKeyPath
+    if ($LASTEXITCODE -ne 0) { Fail "本地 manifest.sig 交叉验证失败" }
 } else {
     $ProgressPreference = "SilentlyContinue"
     try {
@@ -431,6 +447,22 @@ if ($SkipUpload) {
         }
     } catch {
         Write-Host "  ✗ manifest.json 不可访问：$($_.Exception.Message)"
+    }
+
+    try {
+        $envelopeLive = Join-Path $env:TEMP "mote-manifest-live.sig"
+        $manifestLive = Join-Path $env:TEMP "mote-manifest-live.json"
+        Invoke-WebRequest -Uri $EnvelopeUrl -OutFile $envelopeLive -UseBasicParsing -TimeoutSec 30
+        Invoke-WebRequest -Uri $ManifestUrl -OutFile $manifestLive -UseBasicParsing -TimeoutSec 30
+        & $python (Join-Path $root "tools\release\manifest_envelope.py") verify `
+            --envelope $envelopeLive --manifest $manifestLive --key $signKeyPath
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "  ✓ 线上 manifest.sig 签名及与 manifest.json 的一致性通过"
+        } else {
+            Write-Host "  ✗ 线上 manifest.sig 异常，请立即同步双清单或回滚"
+        }
+    } catch {
+        Write-Host "  ✗ 线上 manifest.sig 不可访问或旧清单无法再次下载：$($_.Exception.Message)"
     }
 
     if ($SetupFull) {

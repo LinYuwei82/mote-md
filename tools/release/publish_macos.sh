@@ -11,18 +11,21 @@
 #
 # 两个清单的分工：
 #   appcast.xml    给 Sparkle 用：下载地址 + EdDSA 签名，Sparkle 验签后才安装（不在 v2 范围）
-#   manifest.json  统一 Schema v2 清单：platforms.macos + Ed25519 签名（见 docs/更新清单Schema-v2.md）
+#   manifest.json  统一 Schema v2 清单：platforms.macos + Ed25519 签名（旧客户端/下载页）
+#   manifest.sig   同源独立信封：payload 为去除 signature 的 canonical v2 正文（新客户端优先）
 # v1 清单（latest.json / windows.json）已于 2026-11-18 全量删除；
-# 本脚本只生成 manifest.json（v2）+ appcast.xml。
+# 两种 mac 模式均生成/上传 manifest.json + manifest.sig；legacy sparkle 额外生成 appcast.xml。
 #
 # 目录约定（与 index.html 现有下载路径同源）：
 #   oss://<bucket>/mote/mote-<ver>-macos-arm64.dmg            长缓存 immutable（v2 命名）
-#   oss://<bucket>/mote/updates/stable/appcast.xml             60 秒缓存
+#   oss://<bucket>/mote/mote-<ver>-macos-arm64.zip            Fenestra 自动更新包（同上）
 #   oss://<bucket>/mote/updates/stable/manifest.json           60 秒缓存
+#   oss://<bucket>/mote/updates/stable/manifest.sig            60 秒缓存，新版优先
+#   oss://<bucket>/mote/updates/stable/appcast.xml             仅 legacy Sparkle 回滚
 #   oss://<bucket>/mote/release-notes-<ver>.html               3600 秒缓存（仓库存在说明页时）
 # 对外地址：
-#   https://dl.xiaotu.online/mote/updates/stable/appcast.xml    ← Info.plist SUFeedURL
-#   https://dl.xiaotu.online/mote/updates/stable/manifest.json  ← 自研检查读取
+#   https://dl.xiaotu.online/mote/updates/stable/manifest.json  ← 两种壳的自研检查读取
+#   https://dl.xiaotu.online/mote/updates/stable/appcast.xml    ← 仅旧壳 SUFeedURL
 #   https://dl.xiaotu.online/mote/release-notes-<ver>.html      ← 清单 notes_url
 #
 # 说明页：未传 NOTES_URL 时自动检测 docs/release-notes-<ver>.html，上传并写进清单；
@@ -213,6 +216,9 @@ APPCAST_KEY="$PRODUCT_DIR/updates/$CHANNEL/appcast.xml"
 APPCAST_URL="$CDN_DOMAIN/$APPCAST_KEY"
 MANIFEST_KEY="$PRODUCT_DIR/updates/$CHANNEL/manifest.json"
 MANIFEST_URL="$CDN_DOMAIN/$MANIFEST_KEY"
+ENVELOPE_LOCAL="$REPO_ROOT/dist/manifest.sig"
+ENVELOPE_KEY="$PRODUCT_DIR/updates/$CHANNEL/manifest.sig"
+ENVELOPE_URL="$CDN_DOMAIN/$ENVELOPE_KEY"
 PUB_DATE="$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')"
 PUB_ISO="$(LC_ALL=C date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
@@ -250,9 +256,17 @@ if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
      || /usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$APP_IN_DMG/Contents/Info.plist" >/dev/null 2>&1; then
     echo "拒绝发布：Fenestra Info.plist 仍含 SUFeedURL/SUPublicEDKey" >&2; exit 1
   fi
-  APP_EXE="$APP_IN_DMG/Contents/MacOS/MoteFenestra"
+  APP_EXE_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' \
+    "$APP_IN_DMG/Contents/Info.plist" 2>/dev/null || echo MoteFenestra)"
+  APP_EXE="$APP_IN_DMG/Contents/MacOS/$APP_EXE_NAME"
   [ -x "$APP_EXE" ] || { echo "拒绝发布：$APP_EXE 不存在" >&2; exit 1; }
-  strings "$APP_EXE" | grep -Fq "$MANIFEST_URL" || {
+  python3 - "$APP_EXE" "$MANIFEST_URL" <<'PY' || {
+import sys
+exe, url = sys.argv[1:]
+with open(exe, "rb") as f:
+    if url.encode("utf-8") not in f.read():
+        raise SystemExit(1)
+PY
     echo "拒绝发布：Fenestra 可执行文件未包含 $MANIFEST_URL" >&2; exit 1; }
 else
   # 仅旧 Mote 壳回滚：Sparkle.framework 缺失会使自动更新退化为浏览器下载。
@@ -394,6 +408,11 @@ echo "  已生成：$MANIFEST_LOCAL"
 [ -n "$NOTES_URL" ] && echo "  notes_url: $NOTES_URL" || echo "  notes_url: (未设置)"
 PUB_HEX="$(python3 "$REPO_ROOT/tools/release/manifest_v2.py" pubkey --key "$SIGN_KEY" | sed 's/.*：//')"
 
+# Mote 双格式：旧客户端继续读 manifest.json；新客户端优先读 manifest.sig。
+# payload 与旧 v2 canonical bytes 完全一致，因此复用同一签名，无需再次签名。
+python3 "$REPO_ROOT/tools/release/manifest_envelope.py" generate \
+  --manifest "$MANIFEST_LOCAL" --out "$ENVELOPE_LOCAL" --key "$SIGN_KEY"
+
 # ---- ⑤ 上传 OSS ----
 oss_upload() {
   local LP="$1" OK="$2" CC="$3" CT="$4"
@@ -419,7 +438,7 @@ GUARD_ARGS=(
 # 注：guard.py 已移除 --schema 参数（argparse 无此选项），强制 v2
 )
 if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
-  GUARD_ARGS+=(--zip "$ZIP_PATH")
+  GUARD_ARGS+=(--zip "$ZIP_PATH" --zip-name "$V2_ZIP_NAME")
 fi
 [ "$SKIP_UPLOAD" = "true" ] && GUARD_ARGS+=(--offline)
 echo ""
@@ -455,6 +474,8 @@ else
   fi
   oss_upload "$MANIFEST_LOCAL" "$MANIFEST_KEY" \
     "no-cache, max-age=60" "application/json"
+  oss_upload "$ENVELOPE_LOCAL" "$ENVELOPE_KEY" \
+    "no-cache, max-age=60" "application/json"
 fi
 
 # ---- ⑥ 线上校验 ----
@@ -467,6 +488,9 @@ if [ "$SKIP_UPLOAD" = "true" ]; then
     echo "  （跳过）本地 app zip：$ZIP_PATH"
   fi
   echo "  （跳过）本地清单：$MANIFEST_LOCAL"
+  echo "  （跳过）本地信封：$ENVELOPE_LOCAL"
+  python3 "$REPO_ROOT/tools/release/manifest_envelope.py" verify \
+    --envelope "$ENVELOPE_LOCAL" --manifest "$MANIFEST_LOCAL" --key "$SIGN_KEY"
 else
   if [ "$MAC_UPDATE_MODE" = "sparkle" ]; then
     CODE="$(curl -s -o /tmp/mote-appcast-check.xml -w '%{http_code}' "$APPCAST_URL")"
@@ -484,14 +508,31 @@ else
 
   CODE="$(curl -s -o /tmp/mote-manifest-check.json -w '%{http_code}' "$MANIFEST_URL")"
   echo "  GET $MANIFEST_URL → HTTP $CODE"
-  if [ "$CODE" = "200" ] \
-    && grep -q "\"version\":[[:space:]]*\"$VERSION\"" /tmp/mote-manifest-check.json \
-    && grep -q "\"sha256\":[[:space:]]*\"$DMG_SHA256\"" /tmp/mote-manifest-check.json; then
-    echo "  ✓ 线上 manifest.json 版本与 SHA256 均与产物一致"
+  MANIFEST_HASH_OK=true
+  grep -q "\"version\":[[:space:]]*\"$VERSION\"" /tmp/mote-manifest-check.json || MANIFEST_HASH_OK=false
+  grep -q "\"sha256\":[[:space:]]*\"$DMG_SHA256\"" /tmp/mote-manifest-check.json || MANIFEST_HASH_OK=false
+  if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
+    grep -q "\"sha256\":[[:space:]]*\"$ZIP_SHA256\"" /tmp/mote-manifest-check.json || MANIFEST_HASH_OK=false
+  fi
+  if [ "$CODE" = "200" ] && [ "$MANIFEST_HASH_OK" = "true" ]; then
+    echo "  ✓ 线上 manifest.json 版本与全部已发布产物 SHA256 一致"
   else
     echo "  ✗ 线上 manifest.json 异常，请检查上传结果（OSS 直连无 CDN，源站即时生效）"
   fi
   rm -f /tmp/mote-manifest-check.json
+
+  CODE="$(curl -s -o /tmp/mote-manifest-check.sig -w '%{http_code}' "$ENVELOPE_URL")"
+  echo "  GET $ENVELOPE_URL → HTTP $CODE"
+  if [ "$CODE" = "200" ] && curl -fsS "$MANIFEST_URL" -o /tmp/mote-manifest-check.json; then
+    python3 "$REPO_ROOT/tools/release/manifest_envelope.py" verify \
+      --envelope /tmp/mote-manifest-check.sig \
+      --manifest /tmp/mote-manifest-check.json --key "$SIGN_KEY" \
+      && echo "  ✓ 线上 manifest.sig 签名及与 manifest.json 的一致性通过" \
+      || echo "  ✗ 线上 manifest.sig 异常，请立即同步双清单或回滚"
+  else
+    echo "  ✗ 线上 manifest.sig 不可访问或旧清单无法再次下载；新版客户端可能回退失败"
+  fi
+  rm -f /tmp/mote-manifest-check.sig /tmp/mote-manifest-check.json
 
   if [ -n "$NOTES_URL" ]; then
     CODE="$(curl -s -o /dev/null -w '%{http_code}' -I "$NOTES_URL")"

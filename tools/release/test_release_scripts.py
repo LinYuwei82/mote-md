@@ -227,6 +227,35 @@ class TestPublishWindows(unittest.TestCase):
         }, expect_code=2, expect_stderr_contains="MANDATORY_REASON")
 
 
+# --------------------------------------------------------------------------- 双清单静态契约
+
+class TestEnvelopeReleaseWiring(unittest.TestCase):
+    """三条发布入口都必须生成、上传并校验 manifest.sig；不依赖真实 OSS。"""
+
+    def test_release_entrypoints_generate_upload_and_verify_envelope(self):
+        for name in ("publish_macos.sh", "publish_windows.sh", "publish_windows.ps1"):
+            with self.subTest(script=name):
+                text = (RELEASE / name).read_text(encoding="utf-8")
+                self.assertIn("manifest_envelope.py", text)
+                self.assertIn("manifest.sig", text)
+                self.assertTrue(
+                    "ENVELOPE_KEY" in text or "EnvelopeKey" in text,
+                    "缺少信封 OSS key 变量",
+                )
+                self.assertTrue(
+                    "ENVELOPE_URL" in text or "EnvelopeUrl" in text,
+                    "缺少信封线上地址变量",
+                )
+                self.assertIn("verify", text)
+                self.assertIn("--manifest", text)
+
+    def test_ci_preserves_envelope_artifact_and_runs_tests(self):
+        workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text()
+        self.assertIn("dist/manifest.sig", workflow)
+        ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+        self.assertIn("test_manifest_envelope.py", ci)
+
+
 # --------------------------------------------------------------------------- main
 
 def main() -> int:
