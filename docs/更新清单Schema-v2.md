@@ -184,6 +184,10 @@ DevCard Windows 发版前验证工具：`dev_card_cpp/tools/release/verify_build
 3. Ed25519 私钥对 canonical bytes 签名，base64 标准编码写入 `signature`；
 4. 验签方按同样规则重算 canonical bytes 后 `verify`。
 
+> **2026-12-03 签名信封决策边界**：本节描述的是 mote 现行 v2 的“内嵌 `signature` + canonical JSON”方案，不是 Fenestra updater 与 mdpad 已采用的独立 `manifest.sig` 信封。独立信封形如 `{"payload":"<原始 payload 字节的 base64>","signature":"<64 字节 Ed25519 签名的 base64>","key_id":"..."}`，签名覆盖解码后的原始字节，验签通过后才解析 payload/profile；两种格式不能只改字段名混用。
+>
+> mote 是否迁移到独立信封尚未完成兼容决策：存量客户端只认当前 `manifest.json`，不得直接停发或改变签名覆盖范围。迁移前必须确认双发/回退与旧版本覆盖，或明确要求手动升级。当前 `modules/update-fenestra/src/update_fenestra.cpp` 仍实现内嵌签名验签，不能记成已迁移。这里的“签名信封”也与 Fenestra IPC Error 帧的 `{code, detail?}` 错误信封无关，后者属于命令错误协议。
+
 - 三家各自一把 Ed25519 私钥，私钥路径不变（见[发布工作流](./发布工作流.md) 2.1 节）。
 - `key_id` 随公钥一同编译进客户端；轮换密钥 = 新 `key_id` + 新公钥随下一个客户端版本发布。
 - 客户端验签现状：**三家均已接入**。小兔 macOS 用 OpenSSL Ed25519 实现
