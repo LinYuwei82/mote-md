@@ -172,9 +172,15 @@ jobs:
       - name: 配置（MOTE_FENESTRA_SHELL=ON）
         shell: bash
         run: |
+          build=$(date +%Y%m%d%H%M)
+          echo "FENESTRA_BUILD=$build" >> "$GITHUB_ENV"
+          # 显式传 MOTE_BUILD：产物冒烟步骤要断言壳 EXE 里的 build stamp，
+          # 与旧 windows job 的「确认构建号已进入 CMake」对等（1.0.29 教训：
+          # CI MSVC 会把未强制保留的 stamp 当死代码剥掉，这里锁住 Fenestra 路径）。
           cmake -S native -B build/fenestra-win -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
             -DMOTE_FENESTRA_SHELL=ON \
+            -DMOTE_BUILD="$build" \
             -DMOTE_FENESTRA_ROOT="$GITHUB_WORKSPACE/extern/fenestra"
 
       - name: 构建外壳与单测
@@ -199,4 +205,18 @@ jobs:
             fi
             echo "✓ $f"
           done
+          # 壳 EXE 内 build stamp：用 guard 的同一提取函数断言，
+          # 发布链 check_win_build_stamp 缺标记只 WARN，这里正向锁死。
+          python3 - <<'PY'
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, 'tools/release')
+          from guard import _extract_build_from_bytes
+          data = Path('build/fenestra-win/MoteFenestraWin.exe').read_bytes()
+          found = _extract_build_from_bytes(data, 'mote')
+          want = os.environ['FENESTRA_BUILD']
+          if found != want:
+              raise SystemExit(f'Fenestra 壳内 MOTE_BUILD stamp 缺失或不一致：{found!r} != {want!r}')
+          print(f'✓ Fenestra 壳内构建号 stamp：MOTE_BUILD={found}')
+          PY
 
