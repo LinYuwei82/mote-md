@@ -42,6 +42,17 @@ NSString *HtmlEscaped(NSString *text)
     return out;
 }
 
+// 路径转 URL：保留 / 分段，反斜杠统一成 /，其余按 UTF-8 百分号转义。
+// dev server 会把整段 pathname 解码后再落盘，所以 / 不能被编码。
+NSString *PercentEncodePath(NSString *directory)
+{
+    NSString *normalized = [directory stringByReplacingOccurrencesOfString:@"\\"
+                                                                 withString:@"/"];
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:
+        @"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~/"];
+    return [normalized stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: @"";
+}
+
 // 代码字体随包分发：以 base64 @font-face 内联，避免页面（文档目录为 baseURL）
 // 用相对路径找不到 bundle 里的字体。
 NSString *FontFaceCSS(void)
@@ -139,6 +150,27 @@ void CopyMermaidIfNeeded(NSString *pageDir)
 }
 
 } // namespace
+
+NSString *MoteFenestraDevPageUrl(NSString *directory, unsigned long long generation, BOOL blank)
+{
+    const char *raw = std::getenv("MOTE_DEV_URL");
+    if (!raw || !*raw)
+        return nil;
+    NSMutableString *url = [NSMutableString stringWithUTF8String:raw];
+    if ([url rangeOfString:@"editor.html"].location == NSNotFound) {
+        if (![url hasSuffix:@"/"])
+            [url appendString:@"/"];
+        [url appendString:@"editor.html"];
+    }
+    [url appendString:([url rangeOfString:@"?"].location == NSNotFound ? @"?" : @"&")];
+    [url appendString:@"shell=mac"];
+    if (directory.length > 0)
+        [url appendFormat:@"&base=%@", PercentEncodePath(directory)];
+    if (blank)
+        [url appendString:@"&blank=1"];
+    [url appendFormat:@"#g%llu", generation];
+    return url;
+}
 
 NSString *MoteFenestraWritePage(NSString *directory)
 {

@@ -319,6 +319,17 @@ private:
 {
     mote::perfMark("fenestra:loadpage_call");
     NSString *dir = directory.empty() ? @"" : [NSString stringWithUTF8String:directory.c_str()];
+    // 开发态：MOTE_DEV_URL 指向 Vite dev server；生产（未设置）仍走 WritePage。
+    NSString *dev = MoteFenestraDevPageUrl(dir ?: @"", _pageGeneration + 1, NO);
+    if (dev) {
+        ++_pageGeneration;
+        if (KeyLogEnabled())
+            std::fprintf(stderr, "NATIVE loadpage dev gen=%lu dir=%s\n",
+                         (unsigned long)_pageGeneration, directory.c_str());
+        _webview->load_url(dev.UTF8String);
+        mote::perfMark("fenestra:navigate");
+        return;
+    }
     NSString *pagePath = MoteFenestraWritePage(dir ?: @"");
     if (!pagePath) {
         [self showStatus:@"页面生成失败"];

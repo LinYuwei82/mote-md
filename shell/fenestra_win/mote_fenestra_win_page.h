@@ -11,4 +11,9 @@ namespace mote::fwin {
 std::wstring WritePage(const std::string &base_dir, unsigned long long generation,
                        bool blank_start, int window_index);
 
+// 开发态：MOTE_DEV_URL 非空时返回指向 Vite dev server 的页面 URL（带 #g<generation>）。
+// 返回空串表示未启用开发态，调用方应继续走 WritePage。
+std::wstring DevPageUrl(const std::string &base_dir, unsigned long long generation,
+                        bool blank_start);
+
 } // namespace mote::fwin

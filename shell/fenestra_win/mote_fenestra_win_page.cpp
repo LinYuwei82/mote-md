@@ -139,6 +139,33 @@ bool inline_proto_enabled()
     return text != "0" && text != "false" && text != "off";
 }
 
+// 路径转 URL：保留 / 分段，反斜杠统一成 /，其余按 UTF-8 字节百分号转义。
+// dev server 会把整段 pathname 解码后再落盘，所以 / 不能被编码。
+std::string percent_encode_path(const std::string &text)
+{
+    static const char digits[] = "0123456789ABCDEF";
+    std::string out;
+    out.reserve(text.size());
+    for (const char raw : text) {
+        const unsigned char ch = static_cast<unsigned char>(raw);
+        if (raw == '\\') {
+            out.push_back('/');
+            continue;
+        }
+        const bool plain = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z')
+            || (ch >= '0' && ch <= '9') || raw == '-' || raw == '_' || raw == '.'
+            || raw == '~' || raw == '/';
+        if (plain) {
+            out.push_back(raw);
+            continue;
+        }
+        out.push_back('%');
+        out.push_back(digits[ch >> 4]);
+        out.push_back(digits[ch & 0x0F]);
+    }
+    return out;
+}
+
 std::wstring file_url_for_path(const std::wstring &path)
 {
     wchar_t url[2048] = {};
@@ -232,6 +259,27 @@ std::string font_face_css_inline(const std::wstring &font_path)
 }
 
 } // namespace
+
+std::wstring DevPageUrl(const std::string &base_dir, unsigned long long generation,
+                        bool blank_start)
+{
+    std::string url = env_value("MOTE_DEV_URL");
+    if (url.empty())
+        return std::wstring();
+    if (url.find("editor.html") == std::string::npos) {
+        if (url.back() != '/')
+            url += '/';
+        url += "editor.html";
+    }
+    url += (url.find('?') == std::string::npos) ? '?' : '&';
+    url += "shell=win";
+    if (!base_dir.empty())
+        url += "&base=" + percent_encode_path(base_dir);
+    if (blank_start)
+        url += "&blank=1";
+    url += "#g" + std::to_string(generation);
+    return utf8_to_wide(url);
+}
 
 std::wstring WritePage(const std::string &base_dir, unsigned long long generation,
                        bool blank_start, int window_index)

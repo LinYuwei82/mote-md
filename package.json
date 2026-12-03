@@ -1,0 +1,13 @@
+{
+  "name": "mote-dev",
+  "private": true,
+  "type": "module",
+  "description": "Mote 前端开发态：Vite dev server（只用于开发，生产仍由 CMake 拼接单文件）",
+  "scripts": {
+    "dev": "node tools/dev/dev.mjs --server-only",
+    "dev:app": "node tools/dev/dev.mjs"
+  },
+  "devDependencies": {
+    "vite": "8.4.1"
+  }
+}

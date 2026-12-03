@@ -781,6 +781,17 @@ void Shell::loadPageInternal(const std::string &base_dir)
         controller_ ? controller_->pageGeneration() : 0;
     const bool blank = blank_load_;
     blank_load_ = false;
+    // 开发态：MOTE_DEV_URL 指向 Vite dev server；生产（未设置）仍走 WritePage。
+    const std::wstring dev_url = DevPageUrl(base_dir, generation, blank);
+    if (!dev_url.empty()) {
+        mote::perfMark("fenestra_win:navigate");
+        LogLine("NATIVE navigate dev gen=" + std::to_string(generation)
+                + " blank=" + (blank ? "1" : "0") + " dir=" + base_dir
+                + " url=" + wide_to_utf8(dev_url));
+        if (!webview_->load_url(wide_to_utf8(dev_url)))
+            LogLine("NATIVE load_url failed");
+        return;
+    }
     const std::wstring url = WritePage(base_dir, generation, blank, static_cast<int>(index_));
     if (url.empty()) {
         showStatus("页面生成失败：请确认发布包内的 web 目录完整");
