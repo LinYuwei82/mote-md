@@ -122,7 +122,8 @@
 - **跨块查找需要显式换行**：**设计取舍**（见 §二 决策 5）——块与块之间按一个虚拟换行参与检索，查询需用 `⌥↩` 或粘贴多行输入换行；单命中可以跨行内标记，但边界落在格式内部时替换拒绝；跨代码块/表格/分隔线的替换主动拒绝，避免把围栏或表格列切坏。
 - **目录在源码模式隐藏**：设计取舍（源码模式显示纯文本时 TOC 无意义）。
 - **Typora 体积对比数据缺失**：仓库内无存档，**未验证**。
-- **Fenestra Windows 未验收**：`MoteFenestraWin` 已进 `ci.yml` 的 `windows-fenestra` 回归网（2026-12-04 起：构建 + 三项单测 + 产物冒烟 + `MOTE_BUILD` stamp 断言），guard 1.3.0 起有 `--win-update fenestra` 产物门禁；但未进入 `release-windows.yml`、默认打包或实机矩阵，不能当作发布路径（发布需显式 `WIN_UPDATE_MODE=fenestra` / `-WinUpdate fenestra`）。
+- **Fenestra Windows 未验收**：`MoteFenestraWin` 已进 `ci.yml` 的 `windows-fenestra` 回归网（2026-12-04 起：构建 + 三项单测 + 产物冒烟 + `MOTE_BUILD` stamp 断言），guard 1.3.0 起有 `--win-update fenestra` 产物门禁；发布机上实机验收矩阵进行中（2026-12-04 A 组发布链 dry-run 已绿），但未进入 `release-windows.yml`、默认打包，整表未过，不能当作发布路径（发布需显式 `WIN_UPDATE_MODE=fenestra` / `-WinUpdate fenestra`）。
+- **绿色包尺寸上限按壳形态（2026-12-04）**：实机验收 A 组唯一红项——Fenestra 绿色包实测 2,207,522 字节，超旧壳标定的 2 MB 目标门禁。决策：`package_windows.ps1` 按 `CMakeCache` 的 `MOTE_FENESTRA_SHELL` 取 zip 目标（ON → 2.5 MB，否则 2 MB），`-ZipTargetMB` 显式覆盖；exe + loader ≤ 3 MB 不变。详见 [设计-绿色包尺寸上限按壳形态](设计-绿色包尺寸上限按壳形态.md)。
 - **Fenestra macOS PDF 版式已对齐旧壳**：Fenestra 已改为与旧壳共用 `pdf_export.mm`，不再走框架整页 `export_pdf`。2026-12-03 用同一份欢迎文档复验：5 页 A4，页边距、正文字体/字号、代码字体、表格与图片分页均与旧壳一致，逐页渲染像素一致；空文档、120 行长表格、200×4000 超大图片三类边界用例也与旧壳逐像素一致。详见 [PDF 版式对比](PDF版式对比-Fenestra-vs-旧壳-1.0.40.md)。
 - **旧 Sparkle 客户端不能无感迁移**：已安装 1.0.40 旧壳的用户需要手动下载安装，不会自动升级；旧壳不能保证识别 Fenestra 的 zip/签名信封，必须手动下载新 DMG 覆盖安装。
 
