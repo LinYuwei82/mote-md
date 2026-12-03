@@ -6,6 +6,7 @@
 #import "html_export.h"
 #import "mote_fenestra_menus.h"
 #import "mote_fenestra_page.h"
+#import "pdf_export.h"
 
 #include "core/command_table.h"
 #include "core/editor_controller.h"
@@ -724,25 +725,28 @@ private:
 - (void)requestPdfExport:(const std::string &)path
 {
     NSString *target = [NSString stringWithUTF8String:path.c_str()] ?: @"";
+    if (!_webViewBridge) {
+        [self showStatus:@"导出失败：页面还没准备好"];
+        return;
+    }
+    // 与旧壳共用 pdf_export.mm：先进入导出态并取安全切点，再按 A4 分页抓取、
+    // 拼装；不能走框架 export_pdf 的整页 createPDF，否则会丢页边距与分页。
     __weak MoteFenestraShell *weakSelf = self;
-    const bool accepted = _runtime->export_pdf(
-        path, [weakSelf, target](const fns::kernel::PdfExportResult &result) {
-          MoteFenestraShell *shell = weakSelf;
-          if (!shell)
-              return;
-          if (result.ok) {
-              [shell showStatus:[NSString stringWithFormat:@"已导出到 %@", target]];
-          } else {
-              NSString *reason = result.error.empty()
-                  ? @"导出失败"
-                  : [NSString stringWithUTF8String:result.error.c_str()];
-              [shell showStatus:reason];
-              MoteAlert(@"导出失败", reason);
-          }
-        },
-        _windowIndex);
-    if (!accepted)
-        [self showStatus:@"当前平台不支持 PDF 导出"];
+    MoteExportPdf(_webViewBridge, path,
+                  [weakSelf, target](bool ok, const std::string &message) {
+                    MoteFenestraShell *shell = weakSelf;
+                    if (!shell)
+                        return;
+                    if (ok) {
+                        [shell showStatus:[NSString stringWithFormat:@"已导出到 %@", target]];
+                        return;
+                    }
+                    NSString *reason = message.empty()
+                        ? @"导出失败"
+                        : [NSString stringWithUTF8String:message.c_str()];
+                    [shell showStatus:reason];
+                    MoteAlert(@"导出失败", reason);
+                  });
 }
 
 - (void)htmlExportReady:(const std::string &)html

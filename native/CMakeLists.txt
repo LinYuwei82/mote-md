@@ -649,9 +649,10 @@ else()
       ${MOTE_SHELL_FENESTRA_MAC}/mote_fenestra_shell.mm
       ${MOTE_SHELL_FENESTRA_MAC}/mote_fenestra_menus.mm
       ${MOTE_SHELL_FENESTRA_MAC}/mote_fenestra_page.mm
-      # 纯 AppKit 的对话框与导出图片内联，与旧壳共用实现，不复制一份。
+      # 纯 AppKit 的对话框、导出图片内联与 A4 分页 PDF 导出，与旧壳共用实现。
       ${MOTE_SHELL_MAC}/dialogs.mm
       ${MOTE_SHELL_MAC}/html_export.mm
+      ${MOTE_SHELL_MAC}/pdf_export.mm
       # 更新壳：v2 清单验签、zip 下载与 Fenestra bundle 交换，不链接 Sparkle。
       ${MOTE_SHELL_MAC}/updater.mm
       ${MOTE_WEB_FILES}
