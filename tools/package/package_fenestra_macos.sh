@@ -30,7 +30,7 @@ VERSION="$(tr -d '[:space:]' < "$ROOT/VERSION.txt")"
 BUILD_NUMBER="$(tr -d '[:space:]' < "$ROOT/BUILD.txt")"
 case "$BUILD_NUMBER" in *[!0-9]*|"") echo "BUILD.txt 必须是纯数字" >&2; exit 1 ;; esac
 
-echo "==> 配置并构建 $APP_NAME（Fenestra: $FENESTRA_ROOT）"
+echo "==> 配置并构建 ${APP_NAME}（Fenestra: ${FENESTRA_ROOT}）"
 # zstd 关闭：避免把 /opt/homebrew 的 libzstd 带进发布包。
 cmake -S "$ROOT/native" -B "$BUILD_DIR" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
@@ -75,7 +75,7 @@ hdiutil create -volname "MoteFenestra" -srcfolder "$STAGE/dmg" \
 hdiutil verify "$DMG" >/dev/null
 codesign --force --sign "Developer ID Application: $SIGN_IDENTITY" --timestamp "$DMG"
 
-echo "==> 公证（$NOTARY_PROFILE）"
+echo "==> 公证（${NOTARY_PROFILE}）"
 xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" \
     --wait --timeout 900 2>&1 | tee "$STAGE/notary.log" | tail -8
 tr '\r' '\n' < "$STAGE/notary.log" | grep -q 'status: Accepted' || {
