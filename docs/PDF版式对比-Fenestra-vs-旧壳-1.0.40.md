@@ -57,9 +57,9 @@ open -n -a /Volumes/MoteFenestra/MoteFenestra.app \
 | [Fenestra 修复前 PDF](pdf-parity/fenestra-before-1.0.40-welcome.pdf) | 1 | 1165 × 6366 pt | 219,622 B | 1.4（Quartz） | `d7f08a26465b5100768dce33e7674177a07d2cb2294c3862359f161ca611518d` |
 | [Fenestra 修复后 PDF](pdf-parity/fenestra-fixed-1.0.40-welcome.pdf) | 5 | 595.28 × 841.89 pt（A4） | 165,568 B | 1.3 | `c1d740e37ce7fdcb532c657f4070c18a07ee3586c08de68a2e9eaaee3551653c` |
 
-## 逐项对比
+## 修复前逐项对比
 
-| 项目 | 旧壳 | Fenestra | 判定 |
+| 项目 | 旧壳 | Fenestra（修复前） | 判定 |
 | --- | --- | --- | --- |
 | 页数与纸张 | 5 页，A4 595.28 × 841.89 pt | 1 页，1165 × 6366 pt | 差异明显 |
 | 页边距 | 源码配置左右 37.6 pt、上下 45.4 pt；实测正文左边界 37.60 pt、首行顶部约 46.04–54.46 pt | 内容列 x=229.4–933.7（宽 704.4 pt），无纸张页边距概念 | 差异明显 |
