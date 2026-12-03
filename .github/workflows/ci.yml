@@ -38,6 +38,7 @@ jobs:
         run: |
           python3 tools/release/guard.py selftest
           python3 tools/release/manifest_v2.py selftest
+          python3 tools/release/test_manifest_envelope.py
           python3 tools/release/test_release_layout.py
           for t in test_release_tag test_version_bump test_guard test_guard_manifest test_publish_release; do
             python3 tools/release/$t.py
