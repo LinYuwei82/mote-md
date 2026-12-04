@@ -190,6 +190,10 @@ struct EngineBundle {
     std::unique_ptr<UpdateEngine> engine;
 };
 
+// 引擎构造后记录的裸指针：供关于页只读快照，避免 engine_bundle() 惰性构造
+// （构造需要有效 HWND，fetcher 会向它投递结果消息）。
+UpdateEngine *g_live_update_engine = nullptr;
+
 EngineBundle &engine_bundle(HWND hwnd)
 {
     static EngineBundle bundle;
@@ -214,6 +218,7 @@ EngineBundle &engine_bundle(HWND hwnd)
         bundle.engine = std::make_unique<UpdateEngine>(
             std::move(config), *bundle.fetcher, *bundle.store, *bundle.ui, *bundle.installer,
             engine_logger);
+        g_live_update_engine = bundle.engine.get();
     }
     return bundle;
 }

@@ -3,7 +3,6 @@
 #include "mote_fenestra_win_menu.h"
 #include "mote_fenestra_win_page.h"
 
-#include "about_dialog.h"
 #include "dialogs.h"
 #include "env.h"
 #include "html_export.h"
@@ -1753,7 +1752,8 @@ void App::onMenuCommand(std::string_view id)
         return;
     }
     if (command == "app.about") {
-        show_about_dialog(shell->hwnd());
+        // 框架关于页（AboutOptions 注入，见 main.cpp）：已开则复用聚焦。
+        runtime().show_about_window();
         return;
     }
     if (command == "app.checkUpdate") {

@@ -356,8 +356,8 @@ if(WIN32)
       "${MOTE_SHELL_FENESTRA_WIN}/mote_fenestra_win_menu.cpp"
       "${MOTE_SHELL_FENESTRA_WIN}/mote_fenestra_win_page.cpp"
       # 纯 Win32 的对话框、HTML 图片内联、PDF 打印与更新适配，与旧壳共用实现。
+      # about_dialog 不再编入本目标：关于页走框架 AboutOptions（见 shell/fenestra_win/main.cpp）。
       "${MOTE_SHELL_WIN}/dialogs.cpp"
-      "${MOTE_SHELL_WIN}/about_dialog.cpp"
       "${MOTE_SHELL_WIN}/html_export.cpp"
       "${MOTE_SHELL_WIN}/pdf_export.cpp"
       "${MOTE_SHELL_WIN}/updater_win.cpp"

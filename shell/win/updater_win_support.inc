@@ -168,3 +168,6 @@ std::wstring human_size(long long bytes)
 std::function<bool()> g_is_dirty;
 std::function<void()> g_quit;
 
+// 关于页桥（Fenestra）：一次检查结果处理完后写回状态用；旧壳不注册
+std::function<void()> g_update_finished_hook;
+
