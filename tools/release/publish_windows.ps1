@@ -23,7 +23,9 @@
 #   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 -ZipPath dist\x.zip
 #   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 -Build 42
 #   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 -Rollout 10
-#   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 -WinUpdate fenestra  # Fenestra 壳绿色包
+#   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 -WinUpdate legacy  # 回退旧壳（默认已是 fenestra）
+#   默认 -WinUpdate fenestra：与构建缓存 MOTE_FENESTRA_SHELL 一致性由脚本断言（joint-flip，
+#   见 docs/设计-joint-flip-windows默认发布链翻转.md）
 #   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 `
 #       -Mandatory -MandatoryReason SECURITY -MandatoryDeadline 2026-12-01T00:00:00Z
 #
@@ -45,7 +47,7 @@ param(
     [switch]$Mandatory,
     [string]$MandatoryReason = "",
     [string]$MandatoryDeadline = "",
-    [ValidateSet("legacy", "fenestra")][string]$WinUpdate = "legacy",
+    [ValidateSet("legacy", "fenestra")][string]$WinUpdate = "fenestra",
     [switch]$SkipUpload
 )
 
@@ -55,6 +57,19 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 function Fail([string]$message) {
     Write-Host "[失败] $message"
     exit 1
+}
+
+# 壳形态一致性断言（joint-flip）：-WinUpdate 必须与构建缓存的 MOTE_FENESTRA_SHELL 一致。
+# guard 的 loader 同层门禁分不出壳形态（旧壳 zip 也带 WebView2Loader.dll），
+# 「构建 fenestra / 发布 legacy」这类错配必须在这里变红而不是静默发错形态。
+# 缓存缺失时不阻断（产物可能来自其他目录），由 guard --win-update fenestra 兜底。
+$shellCachePath = Join-Path $root "build\windows\CMakeCache.txt"
+if (Test-Path -LiteralPath $shellCachePath) {
+    $cacheFenestra = [bool]((Get-Content -LiteralPath $shellCachePath -Raw) -match 'MOTE_FENESTRA_SHELL:BOOL=ON')
+    if ($cacheFenestra -ne ($WinUpdate -eq "fenestra")) {
+        $cacheForm = if ($cacheFenestra) { "fenestra" } else { "legacy" }
+        Fail "-WinUpdate $WinUpdate 与构建缓存壳形态（MOTE_FENESTRA_SHELL → $cacheForm）不一致：请用匹配的 -WinUpdate，或重新构建目标壳"
+    }
 }
 
 # 灰度 / 强制更新参数校验：唯一实现在 tools/release/publish_args.py（三仓库共享）。
@@ -336,7 +351,8 @@ if ($SetupFull) {
 } else {
     $guardArgs += @("--file", $ZipFull, "--name", $RemoteName)
 }
-if ($WinUpdate -ne "legacy") { $guardArgs += @("--win-update", $WinUpdate) }
+# 始终显式传壳形态（joint-flip 后默认已是 fenestra，不依赖 guard 侧默认值）
+$guardArgs += @("--win-update", $WinUpdate)
 if ($SkipUpload) { $guardArgs += "--offline" }
 & $python (Join-Path $root "tools\release\guard.py") preflight @guardArgs
 if ($LASTEXITCODE -ne 0) { Fail "guard preflight 未通过（v2 命名/版本/覆盖/内嵌地址/签名）" }

@@ -26,7 +26,8 @@
 #   SETUP_PATH=/path/to/setup.exe tools/release/publish_windows.sh
 #   BUILD=42 NOTES_URL=https://... tools/release/publish_windows.sh
 #   BUILD=42 ROLLOUT_PERCENT=10 tools/release/publish_windows.sh
-#   BUILD=42 WIN_UPDATE_MODE=fenestra tools/release/publish_windows.sh   # Fenestra 壳绿色包
+#   BUILD=42 tools/release/publish_windows.sh                       # 默认 fenestra 壳绿色包
+#   BUILD=42 WIN_UPDATE_MODE=legacy tools/release/publish_windows.sh # 回退旧壳发布
 #   BUILD=42 MANDATORY=1 MANDATORY_REASON=SECURITY \
 #     tools/release/publish_windows.sh
 
@@ -44,10 +45,22 @@ echo "版本来源：$VERSION_SOURCE = $VERSION"
 CHANNEL="${CHANNEL:-stable}"
 case "$CHANNEL" in stable|beta) ;; *) echo "CHANNEL 必须是 stable/beta" >&2; exit 2 ;; esac
 
-# Windows 壳形态：默认 legacy（旧壳）；Fenestra Windows 发布链验收后显式切 fenestra，
-# guard preflight 会额外门禁绿色包内 WebView2Loader.dll 随包。
-WIN_UPDATE_MODE="${WIN_UPDATE_MODE:-legacy}"
+# Windows 壳形态：joint-flip 后默认 fenestra（见 docs/设计-joint-flip-windows默认发布链翻转.md）；
+# legacy 仅作回退通道。guard preflight 会额外门禁绿色包内 WebView2Loader.dll 随包，
+# 且下面断言发布意图与构建缓存 MOTE_FENESTRA_SHELL 一致（分形态错配直接红）。
+WIN_UPDATE_MODE="${WIN_UPDATE_MODE:-fenestra}"
 case "$WIN_UPDATE_MODE" in legacy|fenestra) ;; *) echo "WIN_UPDATE_MODE 必须是 legacy/fenestra" >&2; exit 2 ;; esac
+
+# 壳形态一致性断言：guard 的 loader 同层门禁分不出壳形态（旧壳 zip 也带 loader），
+# 「构建 fenestra / 发布 legacy」这类错配必须变红。缓存缺失时跳过，由 guard 兜底。
+WIN_CMAKE_CACHE="$REPO_ROOT/build/windows/CMakeCache.txt"
+if [ -f "$WIN_CMAKE_CACHE" ]; then
+  if grep -q 'MOTE_FENESTRA_SHELL:BOOL=ON' "$WIN_CMAKE_CACHE"; then cache_form=fenestra; else cache_form=legacy; fi
+  if [ "$cache_form" != "$WIN_UPDATE_MODE" ]; then
+    echo "WIN_UPDATE_MODE=$WIN_UPDATE_MODE 与构建缓存壳形态（MOTE_FENESTRA_SHELL → $cache_form）不一致：请用匹配形态，或重新构建目标壳" >&2
+    exit 1
+  fi
+fi
 
 # 构建号：CI 由发布 tag 解析后通过 BUILD 传入；本地缺省时只读本项目根 BUILD.txt，
 # 不再从 git 计数或线上清单推算（2026-12-01 起三项目各自计数）。

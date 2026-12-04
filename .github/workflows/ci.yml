@@ -131,19 +131,21 @@ jobs:
     name: Windows Fenestra 构建与测试
     runs-on: windows-latest
     timeout-minutes: 40
-    env:
-      # Fenestra 依赖固定到已验证提交：mote 侧跨机验证通过后手动 bump。
-      # native/CMakeLists.txt 的 API 符号探针（基线 5175718）在 configure 期
-      # 拦截版本漂移，这里再 pin 保证同一提交可复现。
-      FENESTRA_REF: 05962bdf41c9145282e607843c25a76a42ee24d3
     steps:
       - uses: actions/checkout@v4
+
+      # pin 单一事实来源 tools/release/FENESTRA_REF.txt（与 release-windows.yml 共读，
+      # 消除双处手工维护）；native/CMakeLists.txt 的 API 符号探针在 configure 期拦截漂移。
+      - name: 读取 Fenestra pinned commit
+        id: fns-pin
+        shell: bash
+        run: echo "ref=$(grep -v '^#' tools/release/FENESTRA_REF.txt | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
 
       - name: 检出 Fenestra（公开仓库，只读）
         uses: actions/checkout@v4
         with:
           repository: LinYuwei82/fenestra
-          ref: ${{ env.FENESTRA_REF }}
+          ref: ${{ steps.fns-pin.outputs.ref }}
           path: extern/fenestra
 
       - name: Setup MSVC

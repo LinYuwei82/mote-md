@@ -263,6 +263,61 @@ class TestEnvelopeReleaseWiring(unittest.TestCase):
         self.assertIn("test_manifest_envelope.py", ci)
 
 
+class TestWinJointFlip(unittest.TestCase):
+    """joint-flip（docs/设计-joint-flip-windows默认发布链翻转.md）：
+    默认壳形态翻到 fenestra、构建/发布/打包三处接线与形态一致性断言必须锁住。"""
+
+    def test_publish_defaults_to_fenestra(self):
+        sh = (RELEASE / "publish_windows.sh").read_text(encoding="utf-8")
+        ps1 = (RELEASE / "publish_windows.ps1").read_text(encoding="utf-8")
+        self.assertIn('WIN_UPDATE_MODE="${WIN_UPDATE_MODE:-fenestra}"', sh)
+        self.assertIn('[string]$WinUpdate = "fenestra"', ps1)
+        # guard 形态参数必须始终显式传，不依赖 guard 侧默认值
+        self.assertIn("--win-update \"$WIN_UPDATE_MODE\"", sh)
+        self.assertNotIn('if ($WinUpdate -ne "legacy") { $guardArgs += @("--win-update"', ps1)
+        self.assertIn('$guardArgs += @("--win-update", $WinUpdate)', ps1)
+
+    def test_publish_asserts_shell_form_matches_build_cache(self):
+        sh = (RELEASE / "publish_windows.sh").read_text(encoding="utf-8")
+        ps1 = (RELEASE / "publish_windows.ps1").read_text(encoding="utf-8")
+        for name, text in (("publish_windows.sh", sh), ("publish_windows.ps1", ps1)):
+            with self.subTest(script=name):
+                self.assertIn("MOTE_FENESTRA_SHELL:BOOL=ON", text)
+                self.assertIn("CMakeCache", text)
+        # 旧默认（legacy）不得复活
+        self.assertNotIn('WIN_UPDATE_MODE="${WIN_UPDATE_MODE:-legacy}"', sh)
+        self.assertNotIn('[string]$WinUpdate = "legacy"', ps1)
+
+    def test_package_source_exe_follows_cache(self):
+        pkg = (REPO / "tools" / "package" / "package_windows.ps1").read_text(encoding="utf-8")
+        self.assertIn("MoteFenestraWin.exe", pkg)
+        self.assertIn("ContainsKey('SourceExe')", pkg)
+        # 壳形态判定只允许一处（取源 exe 前），尺寸门禁复用结果
+        self.assertEqual(pkg.count("MOTE_FENESTRA_SHELL:BOOL=ON"), 1)
+
+    def test_fenestra_pin_single_source_and_workflows_read_it(self):
+        ref_file = (RELEASE / "FENESTRA_REF.txt").read_text(encoding="utf-8")
+        pinned = [ln.strip() for ln in ref_file.splitlines() if ln.strip() and not ln.startswith("#")]
+        self.assertEqual(pinned, ["05962bdf41c9145282e607843c25a76a42ee24d3"])
+        ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+        workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text()
+        self.assertIn("tools/release/FENESTRA_REF.txt", ci)
+        self.assertIn("tools/release/FENESTRA_REF.txt", workflow)
+        # yml 里不得再各自硬编码 pin
+        self.assertNotIn("FENESTRA_REF: 05962bdf", ci)
+        self.assertNotIn("FENESTRA_REF: 05962bdf", workflow)
+
+    def test_release_workflow_shell_input_wires_build_and_publish(self):
+        workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text()
+        self.assertIn("options: [fenestra, legacy]", workflow)
+        self.assertIn("default: fenestra", workflow)
+        self.assertIn("-DMOTE_FENESTRA_SHELL=ON", workflow)
+        self.assertIn("-DMOTE_FENESTRA_ROOT=", workflow)
+        self.assertIn("extern/fenestra", workflow)
+        self.assertIn("-WinUpdate $shellForm", workflow)
+        self.assertIn("MOTE_SHELL_FORM", workflow)
+
+
 # --------------------------------------------------------------------------- main
 
 def main() -> int:

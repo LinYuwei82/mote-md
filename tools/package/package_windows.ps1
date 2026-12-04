@@ -12,6 +12,7 @@ param(
     # 构建目录里的源 exe 与发布目录里的目标名分开：
     # Fenestra 外壳产物是 MoteFenestraWin.exe，发布时仍落成 Mote.exe，
     # 以复用 Mote.md ProgID / OpenWithProgids 的安装器关联。
+    # 未显式传本参数时按 CMakeCache 壳形态自动取 MoteFenestraWin.exe（fenestra 时）。
     [string]$SourceExe = "Mote.exe",
     [string]$OutExeName = "Mote.exe",
     [double]$ZipTargetMB = 0,
@@ -59,13 +60,25 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { Fail "cmake --build 失败" }
 }
 
+# 壳形态以构建缓存为单一事实来源（与 zip 尺寸上限同一判定）：
+# Fenestra 产物名是 MoteFenestraWin.exe，未显式传 -SourceExe 时自动取 Fenestra 产物；
+# 显式传参仍以参数为准。判定提前到取 exe 之前，后文尺寸门禁复用该结果。
+$cacheFile = Join-Path $BuildDir "CMakeCache.txt"
+$fenestraShell = $false
+if (Test-Path -LiteralPath $cacheFile) {
+    $fenestraShell = [bool]((Get-Content -LiteralPath $cacheFile -Raw) -match 'MOTE_FENESTRA_SHELL:BOOL=ON')
+}
+if ($fenestraShell -and -not $PSBoundParameters.ContainsKey('SourceExe')) {
+    $SourceExe = "MoteFenestraWin.exe"
+    Write-Host "[自动] 壳形态 fenestra：-SourceExe MoteFenestraWin.exe"
+}
+
 $exe = Join-Path $BuildDir $SourceExe
 if (-not (Test-Path $exe)) { Fail "未找到 $exe（先构建或检查 -BuildDir / -SourceExe）" }
 if (-not (Test-Path $loader)) { Fail "未找到 $loader（设置 WEBVIEW2_SDK）" }
 
 # 发布清单的 build 必须等于编译时的 MOTE_BUILD，否则客户端会反复提示同一版本；
 # 自动构建（上面的 configure）会把构建号写进 CMakeCache，发布脚本直接读取。
-$cacheFile = Join-Path $BuildDir "CMakeCache.txt"
 if (Test-Path -LiteralPath $cacheFile) {
     $stamp = [regex]::Match((Get-Content -LiteralPath $cacheFile -Raw), 'MOTE_BUILD:[A-Z]+=(\d+)').Groups[1].Value
     if ($stamp -and $stamp -ne "0") {
@@ -126,13 +139,9 @@ if ($unexpected) { Fail ("依赖里出现非系统/非 Loader DLL：" + ($unexpe
 Write-Host "[6/6] 压缩"
 Compress-Archive -Path $out -DestinationPath $zip -Force
 
-# 壳形态以构建缓存为单一事实来源：fenestra 框架产物更大，zip 目标 2.5 MB；
-# 旧壳（含缓存缺失的兜底）维持 2 MB。反向误配（legacy 缓存配 fenestra exe）
-# 仍按 2 MB 卡死，倒逼正确用法。
-$fenestraShell = $false
-if (Test-Path -LiteralPath $cacheFile) {
-    $fenestraShell = [bool]((Get-Content -LiteralPath $cacheFile -Raw) -match 'MOTE_FENESTRA_SHELL:BOOL=ON')
-}
+# 壳形态判定已在取源 exe 处完成（$fenestraShell，缓存缺失时为 false 兜底）：
+# fenestra 框架产物更大，zip 目标 2.5 MB；旧壳维持 2 MB。反向误配（legacy 缓存配
+# fenestra exe）仍按 2 MB 卡死，倒逼正确用法。
 $zipTargetMB = if ($ZipTargetMB -gt 0) { $ZipTargetMB } elseif ($fenestraShell) { 2.5 } else { 2 }
 $form = if ($fenestraShell) { "fenestra" } else { "legacy" }
 
