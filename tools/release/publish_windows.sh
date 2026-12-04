@@ -28,6 +28,8 @@
 #   BUILD=42 ROLLOUT_PERCENT=10 tools/release/publish_windows.sh
 #   BUILD=42 tools/release/publish_windows.sh                       # 默认 fenestra 壳绿色包
 #   BUILD=42 WIN_UPDATE_MODE=legacy tools/release/publish_windows.sh # 回退旧壳发布
+#   BUILD=42 HOTFIX_REASON="崩溃热修，macOS 包顺延" tools/release/publish_windows.sh
+#                                                   # 单平台热修：显式声明两平台 build 漂移
 #   BUILD=42 MANDATORY=1 MANDATORY_REASON=SECURITY \
 #     tools/release/publish_windows.sh
 
@@ -81,6 +83,12 @@ PRODUCT_DIR="${PRODUCT_DIR:-mote}"
 MIN_OS="${MIN_OS:-10.0}"
 KEY_ID="${KEY_ID:-2026-11}"
 SKIP_UPLOAD="${SKIP_UPLOAD:-false}"
+# 单平台热修的显式声明：给了变量就必须给实质原因（早拒，别等清单生成完才报错）。
+HOTFIX_REASON="${HOTFIX_REASON:-}"
+if [ -n "$HOTFIX_REASON" ] && [ -z "${HOTFIX_REASON//[[:space:]]/}" ]; then
+  echo "HOTFIX_REASON 不能只含空白：要么给实质原因，要么别设" >&2
+  exit 2
+fi
 OSS_ENV_FILE="${OSS_ENV_FILE:-$HOME/.config/xiaotu-updates/.env}"
 SIGN_KEY="${SIGN_KEY:-$HOME/.config/mote-updates/ed25519_seed.b64}"
 [ -f "$SIGN_KEY" ] || { echo "v2 清单签名种子不存在：$SIGN_KEY" >&2; exit 1; }
@@ -220,6 +228,12 @@ else
   GUARD_ARGS+=(--file "$ZIP_PATH" --name "$V2_ZIP_NAME")
 fi
 [ "$SKIP_UPLOAD" = "true" ] && GUARD_ARGS+=(--offline)
+# 漂移放行只在这一处注入：preflight 与 verify-live 共用 GUARD_ARGS，
+# 漏一处就会出现「产物已上传、verify-live 才炸」的半发布。
+if [ -n "$HOTFIX_REASON" ]; then
+  GUARD_ARGS+=(--allow-build-drift)
+  echo "HOTFIX 显式放行：product=$PRODUCT_DIR platform=win version=$VERSION build=$BUILD reason=$HOTFIX_REASON"
+fi
 echo ""
 echo "===== ② 发布门禁"
 python3 "$GUARD_PY" preflight "${GUARD_ARGS[@]}"

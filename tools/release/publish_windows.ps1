@@ -28,6 +28,8 @@
 #   见 docs/设计-joint-flip-windows默认发布链翻转.md）
 #   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 `
 #       -Mandatory -MandatoryReason SECURITY -MandatoryDeadline 2026-12-01T00:00:00Z
+#   powershell -ExecutionPolicy Bypass -File tools\release\publish_windows.ps1 `
+#       -HotfixReason "崩溃热修，macOS 包顺延"   # 单平台热修：显式声明两平台 build 漂移
 #
 # -Build 可省略：依次从 build\windows\CMakeCache.txt、zip 内 Mote.exe 的
 # "MOTE_BUILD=<digits>" 标记自动识别，识别后与二进制交叉校验。
@@ -48,6 +50,7 @@ param(
     [string]$MandatoryReason = "",
     [string]$MandatoryDeadline = "",
     [ValidateSet("legacy", "fenestra")][string]$WinUpdate = "fenestra",
+    [string]$HotfixReason = "",
     [switch]$SkipUpload
 )
 
@@ -57,6 +60,11 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 function Fail([string]$message) {
     Write-Host "[失败] $message"
     exit 1
+}
+
+# 单平台热修的显式声明：给了参数就必须给实质原因（早拒，别等清单生成完才报错）。
+if ($HotfixReason -and -not $HotfixReason.Trim()) {
+    Fail "-HotfixReason 不能只含空白：要么给实质原因，要么别传"
 }
 
 # 壳形态一致性断言（joint-flip）：-WinUpdate 必须与构建缓存的 MOTE_FENESTRA_SHELL 一致。
@@ -354,6 +362,12 @@ if ($SetupFull) {
 # 始终显式传壳形态（joint-flip 后默认已是 fenestra，不依赖 guard 侧默认值）
 $guardArgs += @("--win-update", $WinUpdate)
 if ($SkipUpload) { $guardArgs += "--offline" }
+# 漂移放行只在这一处注入：preflight 与 verify-live 共用 $guardArgs，
+# 漏一处就会出现「产物已上传、verify-live 才炸」的半发布。
+if ($HotfixReason) {
+    $guardArgs += "--allow-build-drift"
+    Write-Host "HOTFIX 显式放行：product=$ProductDir platform=win version=$Version build=$Build reason=$HotfixReason"
+}
 & $python (Join-Path $root "tools\release\guard.py") preflight @guardArgs
 if ($LASTEXITCODE -ne 0) { Fail "guard preflight 未通过（v2 命名/版本/覆盖/内嵌地址/签名）" }
 

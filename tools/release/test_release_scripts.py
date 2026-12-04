@@ -150,6 +150,13 @@ class TestPublishMacos(unittest.TestCase):
             "MANDATORY_REASON": "BECAUSE",
         }, expect_code=2, expect_stderr_contains="MANDATORY_REASON")
 
+    def test_hotfix_reason_must_not_be_blank(self):
+        """显式声明漂移必须给实质原因；空白原因早拒，不留「静默放行」。"""
+        self.r.run(self.script, env_override={
+            "DMG_PATH": self._fake_dmg(),
+            "HOTFIX_REASON": "   ",
+        }, expect_code=2, expect_stderr_contains="HOTFIX_REASON")
+
     def test_mandatory_deadline_must_be_iso_utc(self):
         self.r.run(self.script, env_override={
             "DMG_PATH": self._fake_dmg(),
@@ -213,6 +220,12 @@ class TestPublishWindows(unittest.TestCase):
             "SIGN_KEY": str(Path(tempfile.mkdtemp()) / "missing.b64"),
         }, expect_code=1, expect_stderr_contains="v2 清单签名种子不存在")
 
+    def test_hotfix_reason_must_not_be_blank(self):
+        self.r.run(self.script, env_override={
+            "BUILD": "202611190001",
+            "HOTFIX_REASON": "   ",
+        }, expect_code=2, expect_stderr_contains="HOTFIX_REASON")
+
     def test_rollout_percent_must_be_1_to_100(self):
         for bad in ("0", "101", "abc"):
             self.r.run(self.script, env_override={
@@ -257,9 +270,9 @@ class TestEnvelopeReleaseWiring(unittest.TestCase):
                     self.assertIn("发布判失败", text)
 
     def test_ci_preserves_envelope_artifact_and_runs_tests(self):
-        workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text()
+        workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text(encoding="utf-8")
         self.assertIn("dist/manifest.sig", workflow)
-        ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+        ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
         self.assertIn("test_manifest_envelope.py", ci)
 
 
@@ -299,8 +312,8 @@ class TestWinJointFlip(unittest.TestCase):
         ref_file = (RELEASE / "FENESTRA_REF.txt").read_text(encoding="utf-8")
         pinned = [ln.strip() for ln in ref_file.splitlines() if ln.strip() and not ln.startswith("#")]
         self.assertEqual(pinned, ["a2aec74f8357677b6a78bb508d7b59cb20440d70"])
-        ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
-        workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text()
+        ci = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text(encoding="utf-8")
         self.assertIn("tools/release/FENESTRA_REF.txt", ci)
         self.assertIn("tools/release/FENESTRA_REF.txt", workflow)
         # yml 里不得再各自硬编码 pin
@@ -308,7 +321,7 @@ class TestWinJointFlip(unittest.TestCase):
         self.assertNotIn("FENESTRA_REF: 05962bdf", workflow)
 
     def test_release_workflow_shell_input_wires_build_and_publish(self):
-        workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text()
+        workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text(encoding="utf-8")
         self.assertIn("options: [fenestra, legacy]", workflow)
         self.assertIn("default: fenestra", workflow)
         self.assertIn("-DMOTE_FENESTRA_SHELL=ON", workflow)
@@ -316,6 +329,62 @@ class TestWinJointFlip(unittest.TestCase):
         self.assertIn("extern/fenestra", workflow)
         self.assertIn("-WinUpdate $shellForm", workflow)
         self.assertIn("MOTE_SHELL_FORM", workflow)
+
+
+# --------------------------------------------------------------------------- 单平台热修入口
+
+class TestHotfixDriftEntrypoint(unittest.TestCase):
+    """单平台热修显式化（docs/设计-单平台热修入口显式化.md）。
+
+    锁定三件事：漂移只能由入口的显式意图触发；注入点必须位于 preflight 与
+    verify-live 共用的参数数组处（只接 preflight 会造出「已上传、verify-live
+    才炸」的半发布）；入口层不得改动 gate 自身。
+    """
+
+    # (意图声明, 注入语句, preflight 调用锚点, verify-live 调用锚点)
+    SPECS = {
+        "publish_macos.sh": (
+            'HOTFIX_REASON="${HOTFIX_REASON:-}"',
+            "GUARD_ARGS+=(--allow-build-drift)",
+            'preflight "${GUARD_ARGS[@]}"',
+            'verify-live "${GUARD_ARGS[@]}"',
+        ),
+        "publish_windows.sh": (
+            'HOTFIX_REASON="${HOTFIX_REASON:-}"',
+            "GUARD_ARGS+=(--allow-build-drift)",
+            'preflight "${GUARD_ARGS[@]}"',
+            'verify-live "${GUARD_ARGS[@]}"',
+        ),
+        "publish_windows.ps1": (
+            '[string]$HotfixReason = ""',
+            '$guardArgs += "--allow-build-drift"',
+            "preflight @guardArgs",
+            "verify-live @guardArgs",
+        ),
+    }
+
+    def test_entrypoints_wired_once_before_both_guard_calls(self):
+        for name, (decl, injection, pre, live) in self.SPECS.items():
+            with self.subTest(script=name):
+                text = (RELEASE / name).read_text(encoding="utf-8")
+                self.assertIn(decl, text, "入口缺少热修意图声明")
+                self.assertEqual(text.count("--allow-build-drift"), 1,
+                                 "放行只能有一处注入")
+                pos = text.index(injection)
+                self.assertLess(pos, text.index(pre), "注入必须早于 preflight")
+                self.assertLess(pos, text.index(live), "注入必须早于 verify-live")
+                self.assertIn("HOTFIX 显式放行：product=", text, "缺少留痕行")
+
+    def test_gate_and_manifest_files_untouched(self):
+        """本方案刻意不改 gate：漂移旗标只在入口出现，清单 schema 不动。"""
+        guard = (RELEASE / "guard.py").read_text(encoding="utf-8")
+        self.assertIn("单平台热修请显式加 --allow-build-drift", guard)
+        manifest = (RELEASE / "manifest_v2.py").read_text(encoding="utf-8")
+        self.assertNotIn("hotfix", manifest.lower())
+        # 三仓的 guard 由 sync_guard.sh 锁步，入口不在锁步清单里
+        sync = (RELEASE / "sync_guard.sh").read_text(encoding="utf-8")
+        for name in self.SPECS:
+            self.assertNotIn(name, sync)
 
 
 # --------------------------------------------------------------------------- main

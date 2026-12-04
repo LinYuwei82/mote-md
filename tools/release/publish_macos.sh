@@ -41,6 +41,8 @@
 #   ROLLOUT_PERCENT=10 tools/release/publish_macos.sh # 灰度 10%
 #   MANDATORY=1 MANDATORY_REASON=SECURITY MANDATORY_DEADLINE=2026-12-01T00:00:00Z \
 #     tools/release/publish_macos.sh                  # 强制更新
+#   HOTFIX_REASON="崩溃热修，Windows 包顺延" tools/release/publish_macos.sh
+#                                                   # 单平台热修：显式声明两平台 build 漂移
 
 set -euo pipefail
 
@@ -101,6 +103,12 @@ CDN_DOMAIN="${CDN_DOMAIN:-https://dl.xiaotu.online}"
 PRODUCT_DIR="${PRODUCT_DIR:-mote}"
 MIN_OS="${MIN_OS:-14.0}"
 SKIP_UPLOAD="${SKIP_UPLOAD:-false}"
+# 单平台热修的显式声明：给了变量就必须给实质原因（早拒，别等清单生成完才报错）。
+HOTFIX_REASON="${HOTFIX_REASON:-}"
+if [ -n "$HOTFIX_REASON" ] && [ -z "${HOTFIX_REASON//[[:space:]]/}" ]; then
+  echo "HOTFIX_REASON 不能只含空白：要么给实质原因，要么别设" >&2
+  exit 2
+fi
 OSS_ENV_FILE="${OSS_ENV_FILE:-$HOME/.config/xiaotu-updates/.env}"
 NOTES_URL="${NOTES_URL:-}"
 # notes_url 会原样写进清单并被客户端打开，必须是绝对 http(s) 地址；
@@ -441,6 +449,12 @@ if [ "$MAC_UPDATE_MODE" = "fenestra" ]; then
   GUARD_ARGS+=(--zip "$ZIP_PATH" --zip-name "$V2_ZIP_NAME")
 fi
 [ "$SKIP_UPLOAD" = "true" ] && GUARD_ARGS+=(--offline)
+# 漂移放行只在这一处注入：preflight 与 verify-live 共用 GUARD_ARGS，
+# 漏一处就会出现「产物已上传、verify-live 才炸」的半发布。
+if [ -n "$HOTFIX_REASON" ]; then
+  GUARD_ARGS+=(--allow-build-drift)
+  echo "HOTFIX 显式放行：product=$PRODUCT_DIR platform=mac version=$VERSION build=$BUILD reason=$HOTFIX_REASON"
+fi
 echo ""
 echo "===== ④b 发布门禁"
 python3 "$GUARD_PY" preflight "${GUARD_ARGS[@]}"
