@@ -41,11 +41,13 @@ if ($instVer -notlike '1.0.41*') {
 if ($instVer -notlike '1.0.41*') { throw "installed copy not 1.0.41: $instVer" }
 Write-Host "installed(901): version=$instVer"
 
-# 3) 旧壳回归产物：02 的 build 目录里 Mote.exe（legacy 壳，含 about_dialog）
-$legacy = Get-ChildItem (Join-Path $mote 'build\windows') -Recurse -Filter Mote.exe -EA SilentlyContinue |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $legacy) { throw 'legacy Mote.exe not found under build\windows (先补跑 02_build)' }
-Write-Host ("legacy exe: " + $legacy.FullName + " version=" + $legacy.VersionInfo.FileVersion)
+# 3) 旧壳回归产物：02 的 build 顶层目录里 Mote.exe（legacy 壳，含 about_dialog）
+#    精确路径，勿递归找最新——build 树里有 Fenestra 产物的 Mote.exe 暂存副本
+$legacy = Join-Path $mote 'build\windows\Mote.exe'
+if (-not (Test-Path $legacy)) { throw "legacy Mote.exe not found at $legacy (先补跑 02_build)" }
+$legacyAscii = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($legacy))
+if ($legacyAscii -notmatch 'MoteAboutDialog') { throw "build\windows\Mote.exe is not the old shell: $legacy" }
+Write-Host ("legacy exe: " + $legacy + " version=" + (Get-Item $legacy).VersionInfo.FileVersion + " marker=MoteAboutDialog")
 
 # 4) serve 侧 902 清单 + 信封仍在（G2 的「有新版本」数据源）
 if (-not (Test-Path $manifest)) { throw "serve manifest missing: $manifest (先补跑 04_publish)" }

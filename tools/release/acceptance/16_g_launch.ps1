@@ -17,10 +17,18 @@ $mote = Join-Path $root 'mote'
 $exe = switch ($Target) {
     'portable'  { Join-Path $root 'g\portable\Mote-Windows\Mote.exe' }
     'installed' { Join-Path $env:LOCALAPPDATA 'Programs\Mote\Mote.exe' }
-    'legacy'    { (Get-ChildItem (Join-Path $mote 'build\windows') -Recurse -Filter Mote.exe -EA SilentlyContinue |
-                   Sort-Object LastWriteTime -Descending | Select-Object -First 1).FullName }
+    # 旧壳真身 = CMake 顶层产物（同 package_windows 的 Join-Path $BuildDir $SourceExe 约定）；
+    # 不可递归找最新：build 树里存在 Fenestra 产物的 Mote.exe 暂存副本，会误启 Fenestra 壳。
+    'legacy'    { Join-Path $mote 'build\windows\Mote.exe' }
 }
 if (-not $exe -or -not (Test-Path $exe)) { throw "exe not found for target=$Target : $exe" }
+
+# legacy 形态内容校验：旧壳编入了 about_dialog 的窗口类名字面量，Fenestra 目标已移出该源
+if ($Target -eq 'legacy') {
+    $ascii = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+    if ($ascii -notmatch 'MoteAboutDialog') { throw "legacy exe is not the old shell (no MoteAboutDialog marker): $exe" }
+    Write-Host "legacy shell marker OK"
+}
 
 $envLine = ''
 switch ($Update) {
