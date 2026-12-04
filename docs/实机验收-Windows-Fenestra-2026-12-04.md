@@ -33,7 +33,8 @@ manifest / Release**。测试标签 `1.0.41+901`（真实 Fenestra 构建）与�
 
 ## 遗留
 
-- 发布链默认翻转（`WIN_UPDATE_MODE` 默认值 + `release-windows.yml` 构建目标**联动**切换，
-  见 [发布工作流](发布工作流.md) 头注要求）待另行执行。
+- ~~发布链默认翻转~~ **已执行（2026-12-04，代码 `79ec891`）**：`WIN_UPDATE_MODE`/`-WinUpdate`
+  默认 + `release-windows.yml` 构建目标联动翻转，见
+  [设计-joint-flip-windows默认发布链翻转](设计-joint-flip-windows默认发布链翻转.md)。
 - 发布机当前安装的是测试标签 `1.0.41+901`；善后（重装线上 1.0.40 / 保留 / 待首个
   Fenestra 正式版覆盖）待定。
