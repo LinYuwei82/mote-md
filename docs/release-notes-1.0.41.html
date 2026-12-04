@@ -1,0 +1,58 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><style>
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+     max-width:720px;margin:40px auto;padding:0 20px;line-height:1.7;color:#222}
+h1{border-bottom:2px solid #eee;padding-bottom:8px}
+h2{margin-top:1.5em;color:#111}
+table{border-collapse:collapse;width:100%;margin:1em 0}
+th,td{border:1px solid #ddd;padding:8px 12px;text-align:left}
+th{background:#f6f8fa}
+code{background:#f0f0f0;padding:1px 6px;border-radius:3px;font-size:.9em}
+pre{background:#f6f8fa;padding:12px 16px;border-radius:6px;overflow-x:auto}
+pre code{background:none;padding:0}
+blockquote{border-left:4px solid #ddd;margin:1em 0;padding:0 16px;color:#666}
+</style></head><body><h2>Mote 1.0.41</h2>
+<h3>说明</h3>
+<p>本次为 Windows 版本（macOS 端暂维持 1.0.40，随后跟进）：Windows 默认发布链首次切换到新的 Fenestra 外壳。产物仍以 <code>Mote.exe</code> 打包，ProgID 与文件关联沿用，安装路径与使用习惯不变。</p>
+<h3>更新内容</h3>
+<ul>
+<li><strong>Windows 外壳切换为 Fenestra</strong>：编辑、所见即所得/源码切换、拖拽（<code>.md</code> 打开 / PNG 插入）、最近文件、系统深色模式跟随、PDF 导出（复用旧壳 A4 分页版式）等能力与 1.0.40 对齐，实机验收矩阵（升级、回退、验签负例等 A–F 全组）通过。</li>
+<li><strong>应用内自动升级生效（本版本起）</strong>：Fenestra 壳支持两条升级路径——安装版「检查更新 → 立即更新」静默安装新包并自动重启；免安装绿色版 zip 原生自替换（成功后清理下载与解压残留，无 <code>.old</code> 目录遗留）。</li>
+<li><strong>清单签名信封校验</strong>：更新检查优先校验独立签名信封 <code>manifest.sig</code>（Ed25519），被篡改的清单会被拒绝并提示「更新清单验签失败」；信封缺失时自动回退校验清单内嵌签名，旧客户端不受影响。</li>
+<li><strong><code>.md</code> 关联行为不变</strong>：仍只登记 ProgID <code>Mote.md</code> 与 <code>OpenWithProgids</code>，不抢占系统默认程序；已设置的默认关联保持有效。</li>
+</ul>
+<h3>下载</h3>
+<table>
+<thead>
+<tr>
+<th>平台</th>
+<th>文件</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Windows</td>
+<td><code>mote-1.0.41-win64-setup.exe</code></td>
+<td>安装版（Fenestra 壳）</td>
+</tr>
+<tr>
+<td>Windows</td>
+<td><code>mote-1.0.41-win64-portable.zip</code></td>
+<td>免安装绿色版（Fenestra 壳）</td>
+</tr>
+<tr>
+<td>macOS (Apple Silicon)</td>
+<td><code>mote-1.0.40-macos-arm64.dmg</code></td>
+<td>本版本 macOS 不更新</td>
+</tr>
+</tbody>
+</table>
+<h3>更新策略</h3>
+<p>本次为普通更新，非强制；灰度 100%。</p>
+<h3>升级与迁移</h3>
+<p>当前 1.0.40 及更早 Windows 旧壳用户：可在应用内「帮助 → 检查更新」获取 1.0.41 并下载安装（旧壳仅支持整包安装器升级），也可到官网手动下载；覆盖安装即完成外壳切换，文档与配置无需迁移。升级到 1.0.41 后，后续 Windows 更新走应用内自动升级，无需再手动下载。</p>
+<h3>校验</h3>
+<p>各安装包的 SHA256 与大小以线上更新清单为准：</p>
+<pre><code class="language-bash">curl -s https://dl.xiaotu.online/mote/updates/stable/manifest.json
+</code></pre>
+<p>对应字段为 <code>platforms.windows.artifacts.portable</code> 与 <code>platforms.windows.artifacts.setup</code>；清单本身可用 <code>manifest.sig</code> 信封离线验签（公钥内置于应用）。</p></body></html>
