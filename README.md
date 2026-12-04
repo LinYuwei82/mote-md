@@ -4,7 +4,7 @@
 
 ## 功能
 
-按当前实际已实现的能力（macOS 与 Windows 旧壳均已实机验收；当前线上两平台均为 1.0.40 / build 37，仍是旧壳；仓库 HEAD 的 macOS 发布链已切到 Fenestra 外壳，Windows Fenestra 已进入 CI 回归网与发布门禁（`guard --win-update fenestra`），实机验收矩阵 A–F 已于 2026-12-04 全绿（docs/实机验收-Windows-Fenestra-2026-12-04.md），但默认发布仍是旧壳，默认翻转待与发布流水线联动执行；Windows 上快捷键把 `Cmd` 换成 `Ctrl`）：
+按当前实际已实现的能力（macOS 与 Windows 的 Fenestra 壳均已实机验收并进入默认发布链：Windows 于 2026-12-04 按 joint-flip 联动翻转默认发布链（代码 `79ec891`、实机验收矩阵 A–F 全绿，docs/实机验收-Windows-Fenestra-2026-12-04.md），首个正式版为 1.0.41 / build 38（tag `mote-v1.0.41+38`，仅 Windows）；macOS 发布链已先切到 Fenestra（`publish_macos.sh` 默认 `MAC_UPDATE_MODE=fenestra`），线上 macOS 暂维持旧壳 1.0.40 产物、随后跟进；旧壳链路两端保留为回退/回滚通道（macOS 另有 Sparkle 历史回滚）；Windows 上快捷键把 `Cmd` 换成 `Ctrl`）：
 
 - **所见即所得块编辑**：正文按空行切块，点击某块即就地显示该块的 Markdown 原文，其余块保持排版效果；离开该块后按原文重新渲染。
 - **上下方向键跨块**：光标在块首/块尾时，`↑`/`↓` 移到相邻块，并按原光标的横向位置落到目标块的首行/末行；块内逐行移动、表格 `Tab` 与 `Shift+方向键` 保持原生行为。
@@ -87,11 +87,11 @@ Fenestra 版之后，才使用上述原生 zip 更新。不要宣称旧版可无
 
 `tools/preflight.sh` 可在干净构建后跑一次启动冒烟。
 
-### Windows 原生外壳（默认发布路径）
+### Windows 原生外壳（默认发布链：Fenestra 壳）
 
 需要 VS2022（C++ 桌面开发）、CMake ≥ 3.25、WebView2 SDK（`WEBVIEW2_SDK`）与 Evergreen Runtime。从零装机的完整步骤（Build Tools 组件 ID、静默安装、各项验证命令）见 [docs/windows-native-build-setup.md](docs/windows-native-build-setup.md)。
 
-仓库另有 `MoteFenestraWin` 目标（`-DMOTE_FENESTRA_SHELL=ON`），也可通过 `package_windows.ps1 -SourceExe MoteFenestraWin.exe` 出包；CI 的 `windows-fenestra` job 已把它纳入回归网（跨仓检出 Fenestra、构建 + 三项单测 + 产物冒烟 + `MOTE_BUILD` stamp 断言，见 `ci.yml`）。但 `release-windows.yml` 与默认打包仍构建旧 `Mote.exe`：发布 Fenestra Windows 需显式走 `guard preflight/verify-live --win-update fenestra`（门禁绿色包内 `WebView2Loader.dll` 与壳 EXE 同层随包，guard 1.3.0 起）或 `WIN_UPDATE_MODE=fenestra` / `-WinUpdate fenestra`；Windows 实机验收矩阵已于 2026-12-04 全绿，默认翻转（本流水线构建目标 + `WIN_UPDATE_MODE` 联动）待执行。
+仓库另有 `MoteFenestraWin` 目标（`-DMOTE_FENESTRA_SHELL=ON`），2026-12-04 起 **Windows 默认发布链即 Fenestra 壳**（joint-flip，代码 `79ec891`，首版 1.0.41+38）：`release-windows.yml` 默认检出 Fenestra（pin 读 `tools/release/FENESTRA_REF.txt`）并构建 `MoteFenestraWin.exe`，`WIN_UPDATE_MODE` / `-WinUpdate` 默认 `fenestra`；`package_windows.ps1` 未显式传参时按 `CMakeCache` 壳形态自动取源 exe 与 zip 尺寸上限（fenestra 2.5 MB），publish 脚本断言发布形态与构建缓存一致、错配即红；guard 的 `--win-update fenestra` 门禁绿色包内 `WebView2Loader.dll` 与壳 EXE 同层随包（guard 1.3.0 起）。旧 `Mote.exe` 仅作回退通道（显式 `-WinUpdate legacy` / dispatch 选 `legacy`）。CI 的 `windows-fenestra` job 持续把 Fenestra 构建纳入回归网（跨仓检出、构建 + 三项单测 + 产物冒烟 + `MOTE_BUILD` stamp 断言，见 `ci.yml`）；Windows 实机验收矩阵 A–F 已于 2026-12-04 全绿（docs/实机验收-Windows-Fenestra-2026-12-04.md）。
 
 ```bat
 set WEBVIEW2_SDK=C:\dev\webview2sdk\pkg
@@ -231,7 +231,7 @@ macOS 用 `Cmd`；Windows 把 `Cmd` 换成 `Ctrl`（`Option` 换成 `Alt`）。
 - **链接跳转**：`Cmd+Click` 外部链接（http/https/mailto）与相对路径的 `.md`；**锚点链接**（`#标题`）按 GitHub 风格的 slug 在文档内跳转（中文保留、去标点、空格转 `-`，重名标题依次加 `-1`、`-2`），未命中时状态栏提示「未找到对应标题」；**图片**按 `img` 渲染，没有 `<a>` 包裹，`Cmd+Click` 不触发任何跳转（相对路径图片仍按文档目录正常显示与导出内嵌）。
 - **导出 HTML 是「网页快照」**：单文件、无外部依赖、无脚本；导出后不提供任何交互（链接仍可点，但任务复选框是静态图形）。
 - **导出能力两端已实现**：macOS 与 Windows 的 PDF、HTML 导出均已实现并验收；旧壳 macOS 的 PDF 按 Typora 样张对齐版式与分页（表格铺满正文宽、代码块不跨页），Windows 的分页切点由 Chromium 决定；Fenestra macOS 已改为与旧壳共用 `pdf_export.mm`，复验后与旧壳的 A4 分页、页边距和字体一致，见 [PDF 版式对比](docs/PDF版式对比-Fenestra-vs-旧壳-1.0.40.md)。
-- **更新链路的已知边界**：`0.3.5` 启动即崩，只能手动重新下载新版本；当前线上 macOS 与 Windows 均为 1.0.40（`build` = 37，tag `mote-v1.0.40+37`），同一 semver 的双平台构建号必须相同；`0.3.10` 与 `1.0.3`–`1.0.32` 的 OSS 包已清理（1.0.32 全套归档在 GitHub Release `v1.0.32+29`），升级路径不再逐一冒烟；**1.0.4 的 macOS 包曾因缺 Sparkle.framework（DMG 750 KB）导致应用内更新退回浏览器下载**，该残缺包已从 OSS 删除，且旧壳 `MOTE_RELEASE_BUILD=ON` + `package_macos.sh` 多层门禁硬拦截缺 framework 的产物；Fenestra 链走另一套门禁（拒绝 Sparkle，要求 zip/dmg 与 manifest 摘要一致）；干净状态与带 quarantine 的首次安装已在 macOS 手工验证，但尚无自动化覆盖，断网/下载中断仍未验证（Windows 现在会对可重试错误自动重试 3 次）；Windows 安装版静默安装并自动重启，绿色版下载校验后提示、自动退出并打开所在目录，由用户解压覆盖。
+- **更新链路的已知边界**：`0.3.5` 启动即崩，只能手动重新下载新版本；当前线上 Windows 为 1.0.41（`build` = 38，tag `mote-v1.0.41+38`，Fenestra 壳），macOS 暂维持 1.0.40（`build` = 37）；同一 semver 的双平台构建号默认必须相同，单平台热修须走发布入口的显式声明（sh 侧 `HOTFIX_REASON="…"`、ps1 侧 `-HotfixReason "…"`）放行并留痕，见 [设计-单平台热修入口显式化](docs/设计-单平台热修入口显式化.md)；`0.3.10` 与 `1.0.3`–`1.0.32` 的 OSS 包已清理（1.0.32 全套归档在 GitHub Release `v1.0.32+29`），升级路径不再逐一冒烟；**1.0.4 的 macOS 包曾因缺 Sparkle.framework（DMG 750 KB）导致应用内更新退回浏览器下载**，该残缺包已从 OSS 删除，且旧壳 `MOTE_RELEASE_BUILD=ON` + `package_macos.sh` 多层门禁硬拦截缺 framework 的产物；Fenestra 链走另一套门禁（拒绝 Sparkle，要求 zip/dmg 与 manifest 摘要一致）；干净状态与带 quarantine 的首次安装已在 macOS 手工验证，但尚无自动化覆盖，断网/下载中断仍未验证（Windows 现在会对可重试错误自动重试 3 次）；Windows 安装版静默安装并自动重启，绿色版下载校验后提示、自动退出并打开所在目录，由用户解压覆盖。
 - **OSS 已迁至深圳**：2026-11-26 备案通过后从香港迁到华南1（深圳）桶 `xiaotu-update-sz`，`dl.xiaotu.online` 域名与对象键不变，已安装客户端无需改动；旧香港桶已清空删除。
 - **任务复选框的复制**：复制处理器剔除隐藏标记；脚本用 `DataTransfer` 走产品同一条 `copy` 处理逻辑验证，真实 `Cmd+C` 写入系统剪贴板的最终结果仍需人工确认。
 - 目录在源码模式下隐藏；正在编辑的块在重排前标题高亮可能滞后一帧。
@@ -252,9 +252,9 @@ modules/update/          更新清单解析、版本比较与升级判定（两�
 modules/update-fenestra/ Fenestra macOS 更新桥接：下载、验签、zip 校验、.app 交换（旧壳不链接）
 modules/win_encoding/    UTF-8 ↔ wide / 路径 / 控制台代码页（POSIX 有等价实现，实际 Windows 使用）
 shell/mac/               旧壳（线上 1.0.40）：AppKit + WKWebView，窗口、菜单、对话框、PDF/HTML、拖放、Sparkle 更新检查
-shell/win/               旧壳（线上 1.0.40）：Win32 + WebView2，窗口、菜单、对话框、拖放、PDF/HTML、应用内更新
+shell/win/               旧壳（Windows 回退通道，历史线上 1.0.40）：Win32 + WebView2，窗口、菜单、对话框、拖放、PDF/HTML、应用内更新
 shell/fenestra_mac/      Fenestra 壳（当前 macOS 发布链）：框架窗口/菜单/关于页 + zip 原生更新
-shell/fenestra_win/      Fenestra 壳（可构建，未进入发布）：框架窗口/菜单/关于对话框
+shell/fenestra_win/      Fenestra 壳（当前 Windows 默认发布链，首版 1.0.41+38）：框架窗口/菜单/关于对话框
 resources/
   web/                   前端资源（editor.html / mermaid.min.js；editor.js / editor.css 为构建产物）
   web/src/               前端 JS 源码分片（唯一源码；构建期按 editor.manifest.json 拼成 editor.js）
@@ -287,7 +287,8 @@ package.json / vite.config.mjs  Fenestra 开发态前端构建与 dev server 配
 - [docs/发布工作流.md](docs/发布工作流.md)：从打包到 OSS 上线、补发说明页、凭据位置与验收命令
 - [docs/OSS-发布布局.md](docs/OSS-发布布局.md)：三个产品在 OSS 上的对象布局、缓存策略与体积
 - [docs/更新清单Schema-v2.md](docs/更新清单Schema-v2.md)：manifest.json 字段、验签规则与 `resign` 用法
-- [docs/release-notes-1.0.40.html](docs/release-notes-1.0.40.html) / [.md](docs/release-notes-1.0.40.md)：当前版本发布说明（Windows `.md` 关联注册与首次启动引导，macOS 同步同版本）
+- [docs/release-notes-1.0.41.html](docs/release-notes-1.0.41.html) / [.md](docs/release-notes-1.0.41.md)：当前版本发布说明（Windows 默认发布链首版 Fenestra 壳、应用内自动升级与签名信封校验上线；macOS 暂维持 1.0.40）
+- [docs/release-notes-1.0.40.html](docs/release-notes-1.0.40.html) / [.md](docs/release-notes-1.0.40.md)：上一版本发布说明（Windows `.md` 关联注册与首次启动引导，macOS 同步同版本）
 - [docs/release-notes-1.0.39.html](docs/release-notes-1.0.39.html) / [.md](docs/release-notes-1.0.39.md)：Finder 双击 `.md` 多开空白窗口修复
 - [docs/release-notes-1.0.38.html](docs/release-notes-1.0.38.html) / [.md](docs/release-notes-1.0.38.md)：macOS 保存对话框粘贴文件名修复；[1.0.37](docs/release-notes-1.0.37.md) 为 Windows 启动性能优化
 - [docs/release-notes-1.0.36.html](docs/release-notes-1.0.36.html) / [.md](docs/release-notes-1.0.36.md) 及更早版本：历史发布说明，见 `docs/release-notes-*`

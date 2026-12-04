@@ -2,9 +2,7 @@
 
 > 历史归档：命令与路径可能已过时，勿照做。
 >
-> **当前做法（先看这里）**：外壳已是纯原生。旧壳为 macOS AppKit + WKWebView、Windows Win32 + WebView2
-> （线上 1.0.40）；仓库另有一套 Fenestra 外壳（macOS `shell/fenestra_mac/` 已进入当前发布链，Windows
-> `shell/fenestra_win/` 可构建但未发布）。目录为 `core/`、`modules/update/`、`modules/update-fenestra/`、
+> **当前做法（先看这里）**：外壳已是纯原生。旧壳为 macOS AppKit + WKWebView、Windows Win32 + WebView2（macOS 线上 1.0.40；Windows 回退通道）；仓库另有一套 Fenestra 外壳（macOS `shell/fenestra_mac/` 已进入当前发布链，Windows `shell/fenestra_win/` 自 2026-12-04 joint-flip 起为默认发布链，首版 1.0.41+38）。目录为 `core/`、`modules/update/`、`modules/update-fenestra/`、
 > `modules/win_encoding/`、`shell/mac/`、`shell/win/`、`shell/fenestra_mac/`、`shell/fenestra_win/`、
 > `resources/web/`、`native/`、`tools/`、`packaging/`、`docs/`。
 > 旧壳构建：`cmake -S native --preset macos-release` → `build/release`；`cmake -S native --preset windows-release` → `build/windows`；
