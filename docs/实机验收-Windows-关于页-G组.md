@@ -40,4 +40,4 @@ cd C:\Users\Lin\dev\mote-fenestra-acceptance\mote\tools\release\acceptance
 
 ## 问题记录
 
-（待执行后填写）
+- 2026-12-04 探针采样（legacy 误启现场，行为观测归框架有效）：同进程两扇「关于 Mote」并存 + 标称 560×680 实测 459×679（宽高比不一致）。已立 fenestra LinYuwei82/fenestra#18。G1a/G3 执行时按该 issue 结论复核，暂不阻塞其余项。
