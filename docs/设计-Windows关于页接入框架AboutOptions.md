@@ -1,9 +1,10 @@
 # 设计：Windows Fenestra 关于页接入框架 AboutOptions
 
-> 状态：**口径已裁定（2026-12-04，用户选定「接入框架 AboutOptions」），待批准后实施**
+> 状态：**已裁定并批准（2026-12-04，用户选定「接入框架 AboutOptions」），已落码 `b1c2ece`；待 CI 编译验证与真机 G 组验收（§6）**
 > 来源：docs/DECISIONS.md「Windows 关于页差异实机确认」条目（原要求「翻转默认发布链前定口径」，
 > joint-flip 已先行执行，本设计为追认关闭）。
 > 不涉及：旧壳 `shell/win/`（线上回退通道，继续手写 `about_dialog`）、macOS 两端、guard/manifest 链路。
+> §7 口径同步（DECISIONS/README/技术方案 关于页行）在真机验收绿后随发布提交执行。
 
 ## 1. 背景（实证，均对 HEAD `388fa0a` + fenestra pin `a2aec74` 核对）
 
