@@ -107,7 +107,9 @@ https://dl.xiaotu.online/<product>/updates/stable/appcast.xml      # Sparkle
 > 发布脚本（本地 `publish_windows.ps1 -Build N` 或 GitHub Actions）保证三端同值：
 > CMake 注入 = 清单 build = 发布参数。
 > macOS 段 build 与 Windows 同源（正式发布取本项目根 `BUILD.txt`，tag 形如 `devcard-v<semver>+<build>`，两平台同值；`guard.py preflight`
-> 校验同版本两平台 build 一致，单平台热修需 `--allow-build-drift`），
+> 校验同版本两平台 build 一致，单平台热修走发布入口的 `HOTFIX_REASON` / `-HotfixReason`
+> 显式声明——入口据此给 `preflight` 与 `verify-live` 追加 `--allow-build-drift` 并留痕，
+> 见 [设计-单平台热修入口显式化](./设计-单平台热修入口显式化.md)），
 > 跨平台清单必须同时含 `platforms.macos` + `platforms.windows`（`guard.py preflight` 强制，缺失任一 die 拦截）。
 
 ### 3.2 小兔进销存（macOS 当前 1.0.28，Windows 当前 1.0.28）
