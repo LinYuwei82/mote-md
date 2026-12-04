@@ -1,4 +1,4 @@
 # Fenestra 发布链/pinning 提交（mote 侧跨机验证通过后手动 bump）。
 # 单一事实来源：ci.yml windows-fenestra job 与 release-windows.yml 共读本文件。
 # native/CMakeLists.txt 的 API 符号探针在 configure 期拦截版本漂移，这里 pin 保证可复现。
-05962bdf41c9145282e607843c25a76a42ee24d3
+a2aec74f8357677b6a78bb508d7b59cb20440d70

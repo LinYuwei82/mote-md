@@ -298,7 +298,7 @@ class TestWinJointFlip(unittest.TestCase):
     def test_fenestra_pin_single_source_and_workflows_read_it(self):
         ref_file = (RELEASE / "FENESTRA_REF.txt").read_text(encoding="utf-8")
         pinned = [ln.strip() for ln in ref_file.splitlines() if ln.strip() and not ln.startswith("#")]
-        self.assertEqual(pinned, ["05962bdf41c9145282e607843c25a76a42ee24d3"])
+        self.assertEqual(pinned, ["a2aec74f8357677b6a78bb508d7b59cb20440d70"])
         ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
         workflow = (REPO / ".github" / "workflows" / "release-windows.yml").read_text()
         self.assertIn("tools/release/FENESTRA_REF.txt", ci)
