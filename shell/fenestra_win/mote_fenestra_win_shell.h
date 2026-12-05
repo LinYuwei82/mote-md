@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/command_table.h"
+#include "shell/window_session.h"
 
 namespace fns::kernel {
 class Runtime;
@@ -79,7 +80,7 @@ public:
     // 键盘钩子：Ctrl+V 时剪贴板里是图片则由外壳粘贴（保留 alpha）。
     bool hasClipboardImage() const;
     bool pasteClipboardImageShortcut();
-    bool sourceMode() const { return source_on_; }
+    bool sourceMode() const { return view_.source; }
 
 private:
     friend class Host;
@@ -119,23 +120,12 @@ private:
     std::unique_ptr<Host> host_;
     std::unique_ptr<mote::EditorController> controller_;
 
-    std::string file_path_;
-    std::string last_dir_;
-    std::string last_text_;
+    mote::shell::DocumentSession doc_;
+    mote::shell::ViewPreferences view_;
+    mote::shell::SaveContinuation<AfterSave> after_;
     std::string pending_status_;
-    bool crlf_ = false;
-    bool blank_load_ = false;
-    bool save_as_requested_ = false;
-    bool toc_on_ = false;
-    bool source_on_ = false;
-    bool follow_system_ = true;
-    bool dark_mode_ = false;
-    double last_zoom_ = 1.0;
     bool visible_ = false;
     bool drop_registered_ = false;
-    AfterSave after_save_ = AfterSave::None;
-    std::string after_save_path_;
-    std::string after_save_text_;
     std::vector<std::string> drop_probe_paths_;
 };
 

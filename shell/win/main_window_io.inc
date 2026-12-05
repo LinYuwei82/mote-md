@@ -50,7 +50,7 @@ bool MoteMainWindow::clipboard_image(std::vector<std::uint8_t> *bytes, std::stri
 
 bool MoteMainWindow::paste_clipboard_image()
 {
-    if (!controller_ || source_on_)
+    if (!controller_ || view_.source)
         return false;
     if (!clipboard_has_image())
         return false;
@@ -138,9 +138,9 @@ void MoteMainWindow::drop_received(const std::string &name, const std::string &t
 void MoteMainWindow::load_dropped_text(const std::string &text)
 {
     // WebView 不暴露拖入文件的真实路径，只能作为「未命名」文档载入
-    file_path_.clear();
-    last_dir_.clear();
-    last_text_ = text;
+    doc_.path.clear();
+    doc_.directory.clear();
+    doc_.last_text = text;
     controller_->setMarkdown(text, "");
     update_title();
     status_message("已载入拖入的文档（未关联磁盘路径，保存时会询问位置）");
@@ -262,10 +262,10 @@ void MoteMainWindow::open_external(const std::string &raw_url)
         if (bare.empty())
             return;
         bare = url_to_local_path(bare);
-        // 根路径（\server\share）与盘符路径（C:\docs\x.md）都不拼 last_dir_
+        // 根路径（\server\share）与盘符路径（C:\docs\x.md）都不拼 doc_.directory
         const bool rooted = (!bare.empty() && bare.front() == '\\')
             || (bare.size() >= 2 && bare[1] == ':');
-        local = (rooted || last_dir_.empty()) ? bare : last_dir_ + "\\" + bare;
+        local = (rooted || doc_.directory.empty()) ? bare : doc_.directory + "\\" + bare;
     } else {
         status_message("不支持打开的链接类型：" + raw_url);
         return;

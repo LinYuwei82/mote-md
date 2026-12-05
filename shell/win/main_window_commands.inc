@@ -24,13 +24,13 @@ void MoteMainWindow::perform_command(mote::CommandId command)
         controller_->requestExportHtml(wide_to_utf8(display_name()));
         return;
     case mote::CommandId::ExportPdf:
-        if (source_on_) {
+        if (view_.source) {
             status_message("源码模式下不能导出 PDF，先退出源码模式");
             return;
         }
         // 未命名文档没有目录：先另存为，保存完成后再回到导出
-        if (file_path_.empty()) {
-            after_save_ = AfterSave::ExportPdf;
+        if (doc_.path.empty()) {
+            after_.action = AfterSave::ExportPdf;
             begin_save_as(true);
             return;
         }
@@ -64,12 +64,12 @@ void MoteMainWindow::perform_command(mote::CommandId command)
         controller_->toggleSource();
         return;
     case mote::CommandId::ToggleDark:
-        follow_system_ = false;
-        dark_mode_ = !dark_mode_;
+        view_.follow_system = false;
+        view_.dark = !view_.dark;
         apply_theme();
         return;
     case mote::CommandId::FollowSystem:
-        follow_system_ = true;
+        view_.follow_system = true;
         apply_theme();
         return;
     case mote::CommandId::ZoomIn:
@@ -92,15 +92,15 @@ void MoteMainWindow::perform_command(mote::CommandId command)
 
 void MoteMainWindow::apply_view_state(const mote::ViewState &state)
 {
-    toc_on_ = state.toc;
-    source_on_ = state.source;
+    view_.toc = state.toc;
+    view_.source = state.source;
     update_menu_state();
     if (!env_value("MOTE_KEYLOG").empty())
         log_line("NATIVE view toc=" + std::to_string(state.toc ? 1 : 0)
                  + " source=" + std::to_string(state.source ? 1 : 0)
                  + " zoom=" + std::to_string(state.zoom));
-    if (std::abs(state.zoom - last_zoom_) > 0.001) {
-        last_zoom_ = state.zoom;
+    if (std::abs(state.zoom - view_.last_zoom) > 0.001) {
+        view_.last_zoom = state.zoom;
         status_message("缩放：" + std::to_string(
             static_cast<int>(std::lround(state.zoom * 100))) + "%");
     }
@@ -125,10 +125,10 @@ bool MoteMainWindow::system_is_dark() const
 
 void MoteMainWindow::apply_theme()
 {
-    if (follow_system_)
-        dark_mode_ = system_is_dark();
+    if (view_.follow_system)
+        view_.dark = system_is_dark();
     if (controller_)
-        controller_->setTheme(dark_mode_ ? "dark" : "light");
+        controller_->setTheme(view_.dark ? "dark" : "light");
     update_menu_state();
 }
 
@@ -139,15 +139,15 @@ void MoteMainWindow::update_menu_state()
     HMENU menu = GetMenu(hwnd_);
     if (!menu)
         return;
-    mote::win::set_command_checked(menu, mote::CommandId::ToggleToc, toc_on_);
-    mote::win::set_command_checked(menu, mote::CommandId::ToggleSource, source_on_);
-    mote::win::set_command_checked(menu, mote::CommandId::ToggleDark, dark_mode_);
-    mote::win::set_command_checked(menu, mote::CommandId::FollowSystem, follow_system_);
+    mote::win::set_command_checked(menu, mote::CommandId::ToggleToc, view_.toc);
+    mote::win::set_command_checked(menu, mote::CommandId::ToggleSource, view_.source);
+    mote::win::set_command_checked(menu, mote::CommandId::ToggleDark, view_.dark);
+    mote::win::set_command_checked(menu, mote::CommandId::FollowSystem, view_.follow_system);
     // 源码模式（textarea）由 WebView2 原生处理编辑命令
-    mote::win::set_command_enabled(menu, mote::CommandId::ExportPdf, !source_on_);
-    mote::win::set_command_enabled(menu, mote::CommandId::Cut, !source_on_);
-    mote::win::set_command_enabled(menu, mote::CommandId::Copy, !source_on_);
-    mote::win::set_command_enabled(menu, mote::CommandId::Paste, !source_on_);
+    mote::win::set_command_enabled(menu, mote::CommandId::ExportPdf, !view_.source);
+    mote::win::set_command_enabled(menu, mote::CommandId::Cut, !view_.source);
+    mote::win::set_command_enabled(menu, mote::CommandId::Copy, !view_.source);
+    mote::win::set_command_enabled(menu, mote::CommandId::Paste, !view_.source);
     DrawMenuBar(hwnd_);
 }
 

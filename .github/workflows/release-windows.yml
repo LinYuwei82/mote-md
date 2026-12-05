@@ -90,6 +90,8 @@ jobs:
           python tools/release/guard.py selftest
           python tools/release/manifest_v2.py selftest
           python tools/release/test_manifest_envelope.py
+          python tools/release/test_release_layout.py
+          python tools/release/test_shared_sync.py
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1

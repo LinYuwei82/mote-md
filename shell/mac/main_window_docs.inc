@@ -5,24 +5,24 @@
 // 页面下发脚本，页面尚未创建时会被丢弃。
 - (void)startBlankDocument
 {
-    self.filePath = nil;
-    self.lastText = @"";
-    self.saveAsRequested = NO;
+    self.document.path = nil;
+    self.document.lastText = @"";
+    self.document.saveAsRequested = NO;
     _controller->setMarkdown("", "");
     [self updateWindowTitle];
 }
 
 - (NSString *)displayName
 {
-    return self.filePath.length > 0 ? self.filePath.lastPathComponent : @"未命名";
+    return self.document.path.length > 0 ? self.document.path.lastPathComponent : @"未命名";
 }
 
 - (void)updateWindowTitle
 {
     self.window.title = [NSString stringWithFormat:@"%@ - Mote", [self displayName]];
     self.window.documentEdited = _controller && _controller->dirty();
-    if (self.filePath.length > 0)
-        [self.window setRepresentedFilename:self.filePath];
+    if (self.document.path.length > 0)
+        [self.window setRepresentedFilename:self.document.path];
     if (MoteKeyLogEnabled())
         std::fprintf(stderr, "NATIVE title=%s dirty=%d\n", self.window.title.UTF8String,
                      _controller && _controller->dirty() ? 1 : 0);
@@ -37,9 +37,9 @@
 
 - (void)startNewDocument
 {
-    self.filePath = nil;
-    self.lastText = @"";
-    self.saveAsRequested = NO;
+    self.document.path = nil;
+    self.document.lastText = @"";
+    self.document.saveAsRequested = NO;
     _controller->newDocument();
     [self updateWindowTitle];
     [self showStatus:@"已新建空白文档（未命名，保存时会询问位置）"];
@@ -49,7 +49,7 @@
 {
     if (![self prepareForReplace:MoteAfterSaveOpenDialog path:nil])
         return;
-    NSString *dir = self.lastDir.length > 0 ? self.lastDir : NSHomeDirectory();
+    NSString *dir = self.document.directory.length > 0 ? self.document.directory : NSHomeDirectory();
     NSString *path = MoteOpenMarkdownPanel(dir);
     if (path.length == 0)
         return;
@@ -72,10 +72,10 @@
         text = [text substringFromIndex:1];
     mote::perfMark("mac:file_read_done");
 
-    self.filePath = path;
-    self.lastDir = path.stringByDeletingLastPathComponent;
-    self.lastText = text;
-    _controller->setMarkdown(text.UTF8String, self.lastDir.UTF8String);
+    self.document.path = path;
+    self.document.directory = path.stringByDeletingLastPathComponent;
+    self.document.lastText = text;
+    _controller->setMarkdown(text.UTF8String, self.document.directory.UTF8String);
     [self updateWindowTitle];
     [[MoteRecentFiles shared] addPath:path];
     if (MoteKeyLogEnabled())
@@ -85,9 +85,9 @@
 
 - (BOOL)isShowingPath:(NSString *)path
 {
-    if (self.filePath.length == 0 || path.length == 0)
+    if (self.document.path.length == 0 || path.length == 0)
         return NO;
-    return [[self normalizedPathForCompare:self.filePath]
+    return [[self normalizedPathForCompare:self.document.path]
         isEqualToString:[self normalizedPathForCompare:path]];
 }
 
@@ -120,9 +120,9 @@
 - (void)loadDroppedText:(const std::string &)text
 {
     // WebKit 出于安全不暴露拖入文件的真实路径，只能作为「未命名」文档载入
-    self.filePath = nil;
+    self.document.path = nil;
     NSString *content = [NSString stringWithUTF8String:text.c_str()] ?: @"";
-    self.lastText = content;
+    self.document.lastText = content;
     _controller->setMarkdown(text, "");
     [self updateWindowTitle];
     [self showStatus:@"已载入拖入的文档（未关联磁盘路径，保存时会询问位置）"];
@@ -130,7 +130,7 @@
 
 - (void)beginSaveAs:(BOOL)saveAs
 {
-    self.saveAsRequested = saveAs;
+    self.document.saveAsRequested = saveAs;
     _controller->requestSnapshot();
 }
 

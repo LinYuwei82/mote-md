@@ -268,7 +268,7 @@ void MoteMainWindow::open_requested_path(const std::string &path)
     if (path.empty())
         return;
     for (MoteMainWindow *window : g_windows) {
-        if (same_path(window->file_path_, path)) {
+        if (same_path(window->doc_.path, path)) {
             if (IsIconic(window->hwnd_))
                 ShowWindow(window->hwnd_, SW_RESTORE);
             SetForegroundWindow(window->hwnd_);

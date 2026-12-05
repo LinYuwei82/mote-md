@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# 把 mote 的 guard.py / manifest_v2.py / publish_args.py 同步到另外两个仓库，并更新各自的 sha256 校验文件。
+# 把 mote 的 guard.py / manifest_v2.py 及其 guard_lib 运行时、其他共享发布工具
+# 同步到另外两个仓库，并更新各自的 sha256 校验文件。
 #
 # 设计：
-#   mote 是三仓库共用的单一规则源（"主本"）。三个产物（guard.py / manifest_v2.py /
-#   各仓库 .sha256）必须一致——CI 会对每个仓库本地的 .sha256 做校验，单仓库私改会被红。
+#   mote 是三仓库共用的单一规则源（"主本"）。guard/manifest_v2 的 .sha256 是
+#   多行台账，覆盖入口与 guard_lib/*.py；CI 逐行校验，漏同步依赖会直接变红。
 #   devcard/xiaotu 仓库里曾经有各自的定制代码（如 DEVCARD_BUILD warn 分支），应该
 #   回收到 mote 主本里统一实现，而不是在 peer 分支里分叉维护。
 #
@@ -62,6 +63,7 @@ fi
 for f in guard.py manifest_v2.py publish_args.py gen_build.py; do
   [ -f "$SRC_DIR/$f" ] || { echo "缺少 $SRC_DIR/$f" >&2; exit 2; }
 done
+[ -f "$SRC_DIR/guard_lib/__init__.py" ] || { echo "缺少 guard_lib 包" >&2; exit 2; }
 # 校验 peer 目录（local-only 时跳过）
 if [ "$LOCAL_ONLY" -eq 0 ]; then
   for repo in "${PEERS[@]}"; do
@@ -91,6 +93,13 @@ if [ "$DRY_RUN" -eq 1 ]; then
   echo "② DRY-RUN diff：mote → peers"
   for repo in "${PEERS[@]}"; do
     echo "--- $repo ---"
+    if [ -d "$SRC_DIR/guard_lib" ]; then
+      if [ -d "$repo/tools/release/guard_lib" ]; then
+        echo "  guard_lib/  → 已存在（正式同步时逐文件覆盖并清理多余 .py）"
+      else
+        echo "  guard_lib/  → 目标仓库不存在（将新建并同步全部运行时模块）"
+      fi
+    fi
     for entry in "${SYNC_FILES[@]}"; do
       f="${entry%% *}"
       if [ -f "$repo/tools/release/$f" ]; then
@@ -117,9 +126,10 @@ sync_repo() {
   label="$(basename "$repo")"
   mkdir -p "$repo/tools/release"
 
-  # git worktree 保护：如果 repo 有未提交改动，先 stash，同步完 pop
+  # peer 的 git worktree 保护：有未提交改动时先 stash，同步完 pop。
+  # mote 主本绝不自动 stash/pop，避免触碰与发布工具无关的工作区改动。
   local HAD_STASH=0 STASH_MSG=""
-  if [ -d "$repo/.git" ]; then
+  if [ "$repo" != "$MOTE_ROOT" ] && [ -d "$repo/.git" ]; then
     if ! git -C "$repo" diff --quiet 2>/dev/null || \
        ! git -C "$repo" diff --cached --quiet 2>/dev/null; then
       STASH_MSG="sync_guard.sh auto-stash before syncing guard/manifest_v2 from mote"
@@ -129,24 +139,54 @@ sync_repo() {
     fi
   fi
 
-  # stash pop 先于 hash 重算——pop 后 guard.py 才是包含未提交改动的最新版本
-  # （mote 主本自己就有未提交改动，pop 后 hash 才正确）
   if [ "$HAD_STASH" -eq 1 ]; then
     echo "   恢复 $label 的 stash..."
     git -C "$repo" stash pop >/dev/null 2>&1 || true
   fi
 
-  for entry in "${SYNC_FILES[@]}"; do
-    local f="${entry%% *}"
-    local hash_file="${entry##* }"
-    # 只对 peer 仓库 cp（mote 就是主本自己，不用自覆盖）
-    if [ "$repo" != "$MOTE_ROOT" ]; then
+  # guard/manifest_v2 共用 guard_lib；只同步入口会导致 peer 运行时缺模块。
+  if [ "$repo" != "$MOTE_ROOT" ]; then
+    mkdir -p "$repo/tools/release/guard_lib"
+    local src_lib target_lib lib_name
+    for src_lib in "$SRC_DIR"/guard_lib/*.py; do
+      lib_name="$(basename "$src_lib")"
+      cp "$src_lib" "$repo/tools/release/guard_lib/$lib_name"
+    done
+    for target_lib in "$repo"/tools/release/guard_lib/*.py; do
+      [ -e "$target_lib" ] || continue
+      lib_name="$(basename "$target_lib")"
+      if [ ! -e "$SRC_DIR/guard_lib/$lib_name" ]; then
+        rm "$target_lib"
+      fi
+    done
+  fi
+
+  local entry f hash_file hash rel
+  # 先复制全部源文件，再生成台账；全新 peer 生成 guard 台账时 manifest 已就位。
+  if [ "$repo" != "$MOTE_ROOT" ]; then
+    for entry in "${SYNC_FILES[@]}"; do
+      f="${entry%% *}"
       cp "$SRC_DIR/$f" "$repo/tools/release/$f"
+    done
+  fi
+  for entry in "${SYNC_FILES[@]}"; do
+    f="${entry%% *}"
+    hash_file="${entry##* }"
+    local hash_path="$repo/tools/release/$hash_file"
+    : > "$hash_path"
+    if [ "$f" = "guard.py" ] || [ "$f" = "manifest_v2.py" ]; then
+      # 多行台账：入口 + 全部运行时依赖；CI 的 sha256sum -c 可直接逐行验证。
+      (
+        cd "$repo/tools/release"
+        for rel in guard.py manifest_v2.py guard_lib/*.py; do
+          hash=$(shasum -a 256 "$rel" | awk '{print $1}')
+          printf '%s  tools/release/%s\n' "$hash" "$rel"
+        done
+      ) >> "$hash_path"
+    else
+      hash=$(shasum -a 256 "$repo/tools/release/$f" | awk '{print $1}')
+      printf '%s  tools/release/%s\n' "$hash" "$f" > "$repo/tools/release/$hash_file"
     fi
-    # 两仓库都重算 sha256
-    local hash
-    hash=$(shasum -a 256 "$repo/tools/release/$f" | awk '{print $1}')
-    printf '%s  tools/release/%s\n' "$hash" "$f" > "$repo/tools/release/$hash_file"
   done
 
   # selftest 确保同步后 peer 仍能跑
@@ -171,7 +211,7 @@ if [ "$LOCAL_ONLY" -eq 0 ]; then
 fi
 
 echo "========== 完成 =========="
-echo "guard.py / manifest_v2.py / publish_args.py / gen_build.py 已同步，三个仓库 selftest 全部通过。"
+echo "共享发布文件已处理；guard/manifest_v2 的入口、guard_lib 与多行哈希台账已更新。"
 echo ""
 echo "下一步建议（需要你手动做）："
 echo "  cd $MOTE_ROOT && git add tools/release/guard.py tools/release/guard.sha256 \\"
@@ -241,12 +281,13 @@ if [ "$CHECK_BUILD_STR" -eq 1 ]; then
       xiaotu-inventory) lower_label="xiaotu" ;;
     esac
     local guard_has_prefix
-    guard_has_prefix=$(grep "_BUILD_STAMP_PREFIX" "$repo/tools/release/guard.py" 2>/dev/null \
+    guard_has_prefix=$(grep -h "_BUILD_STAMP_PREFIX" "$repo/tools/release/guard.py" \
+                       "$repo"/tools/release/guard_lib/*.py 2>/dev/null \
                        | grep -c "\"$lower_label\":")
     if [ "$guard_has_prefix" -gt 0 ]; then
-      echo "  ✓ guard.py _BUILD_STAMP_PREFIX 含 \"$lower_label\""
+      echo "  ✓ guard.py/guard_lib _BUILD_STAMP_PREFIX 含 \"$lower_label\""
     else
-      echo "  ! guard.py 未找到 \"$lower_label\" 映射（源码可能用别的名字，需确认）"
+      echo "  ! guard.py/guard_lib 未找到 \"$lower_label\" 映射（源码可能用别的名字，需确认）"
     fi
     echo ""
     [ "$ok" -eq 1 ]

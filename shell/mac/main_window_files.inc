@@ -1,14 +1,14 @@
 - (void)exportPdf
 {
     // 未命名文档没有目录：先另存为，保存完成后回到这里继续导出
-    if (self.filePath.length == 0) {
-        self.saveAsRequested = YES;
-        self.afterSave = MoteAfterSaveExportPdf;
+    if (self.document.path.length == 0) {
+        self.document.saveAsRequested = YES;
+        self.after.action = MoteAfterSaveExportPdf;
         _controller->requestSnapshot();
         return;
     }
 
-    NSString *suggested = [self.filePath.stringByDeletingPathExtension
+    NSString *suggested = [self.document.path.stringByDeletingPathExtension
         stringByAppendingPathExtension:@"pdf"];
     const char *promptOnly = std::getenv("MOTE_PDF_PROMPT");
     if (promptOnly && *promptOnly) {
@@ -30,13 +30,13 @@
 
 - (void)saveText:(const std::string &)text
 {
-    const BOOL wantsSaveAs = self.saveAsRequested;
-    self.saveAsRequested = NO;
+    const BOOL wantsSaveAs = self.document.saveAsRequested;
+    self.document.saveAsRequested = NO;
 
     NSString *content = [NSString stringWithUTF8String:text.c_str()] ?: @"";
-    NSString *path = self.filePath;
+    NSString *path = self.document.path;
     if (path.length == 0 || wantsSaveAs) {
-        NSString *dir = self.lastDir.length > 0 ? self.lastDir : NSHomeDirectory();
+        NSString *dir = self.document.directory.length > 0 ? self.document.directory : NSHomeDirectory();
         NSString *suggested = path.length > 0
             ? path
             : [dir stringByAppendingPathComponent:@"未命名.md"];
@@ -60,12 +60,12 @@
         return;
     }
 
-    self.filePath = path;
-    self.lastDir = path.stringByDeletingLastPathComponent;
-    self.lastText = content;
+    self.document.path = path;
+    self.document.directory = path.stringByDeletingLastPathComponent;
+    self.document.lastText = content;
     _controller->notifySaved(text);
     // 另存为可能换了目录：图片落盘位置跟随新的 .md 路径
-    _controller->setBaseDir(self.lastDir.UTF8String);
+    _controller->setBaseDir(self.document.directory.UTF8String);
     [self updateWindowTitle];
     [[MoteRecentFiles shared] addPath:path];
     if (MoteKeyLogEnabled())
@@ -104,18 +104,18 @@
     if (choice == MoteSaveChoiceDiscard)
         return YES;
 
-    self.afterSave = after;
-    self.afterSavePath = path;
-    self.afterSaveText = text;
+    self.after.action = after;
+    self.after.path = path;
+    self.after.text = text;
     _controller->requestSnapshot();
     return NO;
 }
 
 - (void)runAfterSave
 {
-    const MoteAfterSave after = self.afterSave;
-    NSString *path = self.afterSavePath;
-    NSString *text = self.afterSaveText;
+    const MoteAfterSave after = static_cast<MoteAfterSave>(self.after.action);
+    NSString *path = self.after.path;
+    NSString *text = self.after.text;
     [self resetAfterSave];
 
     switch (after) {
@@ -148,8 +148,6 @@
 
 - (void)resetAfterSave
 {
-    self.afterSave = MoteAfterSaveNone;
-    self.afterSavePath = nil;
-    self.afterSaveText = nil;
+    [self.after reset];
 }
 

@@ -2,11 +2,11 @@
 {
     NSString *content = [NSString stringWithUTF8String:html.c_str()] ?: @"";
     NSString *suggested = nil;
-    if (self.filePath.length > 0) {
-        suggested = [self.filePath.stringByDeletingPathExtension
+    if (self.document.path.length > 0) {
+        suggested = [self.document.path.stringByDeletingPathExtension
             stringByAppendingPathExtension:@"html"];
     } else {
-        NSString *dir = self.lastDir.length > 0 ? self.lastDir : NSHomeDirectory();
+        NSString *dir = self.document.directory.length > 0 ? self.document.directory : NSHomeDirectory();
         suggested = [dir stringByAppendingPathComponent:@"未命名.html"];
     }
 
@@ -20,7 +20,7 @@
         path = [path stringByAppendingPathExtension:@"html"];
 
     int missing = 0;
-    NSString *inlined = MoteInlineLocalImages(content, self.lastDir, &missing);
+    NSString *inlined = MoteInlineLocalImages(content, self.document.directory, &missing);
     NSData *data = [inlined dataUsingEncoding:NSUTF8StringEncoding];
     NSError *error = nil;
     if (![data writeToFile:path options:NSDataWritingAtomic error:&error]) {

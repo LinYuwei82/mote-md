@@ -104,82 +104,88 @@
   // 贴着盒底切会漏出半截。
   // 页面正文高约 757pt（1009 CSS px）；不超过一页的代码块按整体参与切页。
   var kPdfAtomicPage = 1000;
-  function pdfSafeCuts(ed) {
-    if (!ed)
-      return { cuts: [0, 1], bottom: 1 };
-    // createPDF 的坐标从文档左上角算起，滚动位置只影响 getBoundingClientRect
-    var base = window.pageYOffset || 0;
-    var spans = [];
-    function addRect(r) {
-      if (!r || r.height <= 0 || r.width <= 0)
-        return;
-      spans.push({ top: r.top + base, bottom: r.bottom + base });
+
+  function pdfAddRect(spans, rect, base) {
+    if (!rect || rect.height <= 0 || rect.width <= 0)
+      return;
+    spans.push({ top: rect.top + base, bottom: rect.bottom + base });
+  }
+
+  function pdfInChrome(node, ed) {
+    for (var el = node.parentNode; el && el !== ed; el = el.parentNode) {
+      if (el.classList && (el.classList.contains('gutter') ||
+          el.classList.contains('code-tools') || el.classList.contains('code-lang')))
+        return true;
     }
-    function inChrome(node) {
-      for (var el = node.parentNode; el && el !== ed; el = el.parentNode) {
-        if (el.classList && (el.classList.contains('gutter') ||
-            el.classList.contains('code-tools') || el.classList.contains('code-lang')))
-          return true;
+    return false;
+  }
+
+  function pdfCollectTextSpans(block, ed, base, spans) {
+    var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null, false);
+    var hasText = false;
+    var node;
+    while ((node = walker.nextNode())) {
+      if (!node.nodeValue || !/\S/.test(node.nodeValue) || pdfInChrome(node, ed))
+        continue;
+      var range = document.createRange();
+      range.selectNodeContents(node);
+      var rects = range.getClientRects();
+      for (var k = 0; k < rects.length; k++) {
+        if (rects[k].height <= 0 || rects[k].width <= 0)
+          continue;
+        hasText = true;
+        spans.push({ top: rects[k].top + base, bottom: rects[k].bottom + base });
       }
-      return false;
     }
+    return hasText;
+  }
+
+  function pdfCollectBlockSpans(ed, base) {
+    var spans = [];
     for (var i = 0; i < ed.children.length; i++) {
       var block = ed.children[i];
       if (!block.classList || !block.classList.contains('block'))
         continue;
-      // 与 Typora 一致：整个代码块只要不超过一页就整体保留，不从中间切页；
-      // 表格仍按行切（Typora 的打印样式只禁止表格行被劈开，整表可以跨页）。
+      // 与 Typora 一致：整个代码块只要不超过一页就整体保留；表格仍按行切。
       if (block.classList.contains('code')) {
         var blockRect = block.getBoundingClientRect();
         if (blockRect.height > 0 && blockRect.height <= kPdfAtomicPage) {
-          addRect(blockRect);
+          pdfAddRect(spans, blockRect, base);
           continue;
         }
       }
-      // 文字行盒：逐个文本节点取 Range 的行矩形；同一行被行内元素切开的片段
-      // 纵向互相重叠，后面按重叠合并，相邻两行（首尾相接）保持独立以便切页。
-      var walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT, null, false);
-      var hasText = false;
-      var node;
-      while ((node = walker.nextNode())) {
-        if (!node.nodeValue || !/\S/.test(node.nodeValue) || inChrome(node))
-          continue;
-        var range = document.createRange();
-        range.selectNodeContents(node);
-        var rects = range.getClientRects();
-        for (var k = 0; k < rects.length; k++) {
-          if (rects[k].height <= 0 || rects[k].width <= 0)
-            continue;
-          hasText = true;
-          spans.push({ top: rects[k].top + base, bottom: rects[k].bottom + base });
-        }
-      }
-      // 表格行、列表项、图片自身不能切，取它们的整体矩形
+      var hasText = pdfCollectTextSpans(block, ed, base, spans);
+      // 表格行、列表项、图片自身不能切，取它们的整体矩形。
       var inner = block.querySelectorAll('li, tr, img');
       for (var j = 0; j < inner.length; j++)
-        addRect(inner[j].getBoundingClientRect());
-      // 没有文字也没有上述元素的块（空段、分割线）按整块处理
+        pdfAddRect(spans, inner[j].getBoundingClientRect(), base);
+      // 没有文字也没有上述元素的块（空段、分割线）按整块处理。
       if (!hasText && !inner.length)
-        addRect(block.getBoundingClientRect());
+        pdfAddRect(spans, block.getBoundingClientRect(), base);
     }
+    return spans;
+  }
+
+  function pdfMergeSpans(spans) {
     spans.sort(function (a, b) { return a.top - b.top; });
     var merged = [];
     for (var n = 0; n < spans.length; n++) {
       var span = spans[n];
       var last = merged.length ? merged[merged.length - 1] : null;
-      // 只合并纵向真正重叠的区间（同一行的多个片段、表格单元格与行）；
-      // 首尾相接的相邻行不合并，这样才能在行与行之间切页。
+      // 只合并纵向真正重叠的区间；首尾相接的相邻行不合并，才能在行之间切页。
       if (last && span.top < last.bottom - 0.5) {
-        if (span.bottom > last.bottom)
-          last.bottom = span.bottom;
+        last.bottom = Math.max(last.bottom, span.bottom);
         continue;
       }
       merged.push({ top: span.top, bottom: span.bottom });
     }
+    return merged;
+  }
+
+  function pdfCutsFromSpans(merged) {
     var cuts = [0];
     for (var p = 0; p + 1 < merged.length; p++) {
-      // 切在下一段内容的上沿：换页后首行紧贴正文区顶部，不会把块外边距带进新页首
-      // （Chromium/Typora 在分页处同样丢弃相邻外边距）。0.5px 回退防止行盒顶边重叠。
+      // 切在下一段内容上沿，避免把块外边距带进新页首；0.5px 防行盒顶边重叠。
       cuts.push(Math.max(merged[p].bottom, merged[p + 1].top - 0.5));
     }
     var bottom = merged.length ? merged[merged.length - 1].bottom + 1 : 1;
@@ -191,6 +197,14 @@
         out.push(cuts[q]);
     }
     return { cuts: out, bottom: Math.ceil(bottom) };
+  }
+
+  function pdfSafeCuts(ed) {
+    if (!ed)
+      return { cuts: [0, 1], bottom: 1 };
+    // createPDF 的坐标从文档左上角算起，滚动位置只影响 getBoundingClientRect。
+    var base = window.pageYOffset || 0;
+    return pdfCutsFromSpans(pdfMergeSpans(pdfCollectBlockSpans(ed, base)));
   }
 
 

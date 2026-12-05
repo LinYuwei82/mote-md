@@ -1,13 +1,13 @@
 - (void)applyViewState:(const mote::ViewState &)state
 {
-    _tocOn = state.toc;
-    _sourceOn = state.source;
+    _view.toc = state.toc;
+    _view.source = state.source;
     [self updateMenuStates];
     if (MoteKeyLogEnabled())
         std::fprintf(stderr, "NATIVE view toc=%d source=%d zoom=%.2f\n", state.toc ? 1 : 0,
                      state.source ? 1 : 0, state.zoom);
-    if (std::abs(state.zoom - _lastZoom) > 0.001) {
-        _lastZoom = state.zoom;
+    if (std::abs(state.zoom - _view.lastZoom) > 0.001) {
+        _view.lastZoom = state.zoom;
         [self showStatus:[NSString stringWithFormat:@"缩放：%d%%", (int)lround(state.zoom * 100)]];
     }
 }
@@ -21,13 +21,13 @@
         NSMenuItem *item = gCommandItems[@(static_cast<NSInteger>(id))];
         item.state = on ? NSControlStateValueOn : NSControlStateValueOff;
     };
-    setState(mote::CommandId::ToggleToc, _tocOn);
-    setState(mote::CommandId::ToggleSource, _sourceOn);
-    setState(mote::CommandId::ToggleDark, _darkMode);
-    setState(mote::CommandId::FollowSystem, _followSystem);
+    setState(mote::CommandId::ToggleToc, _view.toc);
+    setState(mote::CommandId::ToggleSource, _view.source);
+    setState(mote::CommandId::ToggleDark, _view.dark);
+    setState(mote::CommandId::FollowSystem, _view.followSystem);
 
     NSMenuItem *pdf = gCommandItems[@(static_cast<NSInteger>(mote::CommandId::ExportPdf))];
-    pdf.enabled = !_sourceOn;
+    pdf.enabled = !_view.source;
 }
 
 #pragma mark - 主题
@@ -41,9 +41,9 @@
 
 - (void)applyTheme
 {
-    if (_followSystem)
-        _darkMode = [self systemIsDark];
-    _controller->setTheme(_darkMode ? "dark" : "light");
+    if (_view.followSystem)
+        _view.dark = [self systemIsDark];
+    _controller->setTheme(_view.dark ? "dark" : "light");
     [self updateMenuStates];
 }
 

@@ -82,6 +82,8 @@ SEL StandardEditAction(mote::CommandId id)
     }
 }
 
+#include "menus_build.inc"
+
 } // namespace
 
 BOOL MoteShortcutToKeyEquivalent(NSString *shortcut, NSString **key,
@@ -137,37 +139,7 @@ NSMenu *MoteBuildMainMenu(id commandTarget, SEL commandAction)
     NSMenu *appMenu = [[NSMenu alloc] initWithTitle:@"Mote"];
     appHolder.submenu = appMenu;
     [mainMenu addItem:appHolder];
-    // 「关于 Mote」走自定义面板（图标/版本(构建号)/版权/官网/检查更新），
-    // 与 Windows 端 about_dialog 同一套文案
-    NSMenuItem *aboutItem = [[NSMenuItem alloc] initWithTitle:@"关于 Mote"
-                                                        action:@selector(showAboutWindow:)
-                                                 keyEquivalent:@""];
-    aboutItem.target = commandTarget;
-    [appMenu addItem:aboutItem];
-    [appMenu addItem:[NSMenuItem separatorItem]];
-    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"隐藏 Mote"
-                                                action:@selector(hide:)
-                                         keyEquivalent:@"h"]];
-    NSMenuItem *hideOthers = [[NSMenuItem alloc] initWithTitle:@"隐藏其他"
-                                                       action:@selector(hideOtherApplications:)
-                                                keyEquivalent:@"h"];
-    hideOthers.keyEquivalentModifierMask = NSEventModifierFlagCommand | NSEventModifierFlagOption;
-    [appMenu addItem:hideOthers];
-    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"显示全部"
-                                                action:@selector(unhideAllApplications:)
-                                         keyEquivalent:@""]];
-    [appMenu addItem:[NSMenuItem separatorItem]];
-    // 「检查更新…」走自研入口（拉 manifest.json 判定），确认安装后才转给 Sparkle
-    NSMenuItem *checkUpdate =
-        [[NSMenuItem alloc] initWithTitle:@"检查更新…"
-                                   action:@selector(checkForUpdatesFromMenu:)
-                            keyEquivalent:@""];
-    checkUpdate.target = commandTarget;
-    [appMenu addItem:checkUpdate];
-    [appMenu addItem:[NSMenuItem separatorItem]];
-    [appMenu addItem:[[NSMenuItem alloc] initWithTitle:@"退出 Mote"
-                                                action:@selector(terminate:)
-                                         keyEquivalent:@"q"]];
+    MotePopulateApplicationMenu(appMenu, commandTarget);
 
     for (const mote::MenuSpec &menuSpec : mote::menus()) {
         NSString *title = [NSString stringWithUTF8String:menuSpec.title.c_str()];
@@ -175,66 +147,17 @@ NSMenu *MoteBuildMainMenu(id commandTarget, SEL commandAction)
         NSMenu *menu = [[NSMenu alloc] initWithTitle:title];
         holder.submenu = menu;
         [mainMenu addItem:holder];
-
-        for (const mote::CommandId id : menuSpec.items) {
-            if (id == mote::CommandId::Separator) {
-                [menu addItem:[NSMenuItem separatorItem]];
-                continue;
-            }
-            const mote::CommandSpec *spec = mote::findCommand(id);
-            if (!spec)
-                continue;
-            // 标准编辑动作交给响应链（见 StandardEditAction 注释），其余命令仍走自定义入口
-            const SEL standardEdit = StandardEditAction(id);
-            NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:TitleOf(*spec)
-                                                         action:standardEdit ?: commandAction
-                                                  keyEquivalent:@""];
-            item.target = standardEdit ? nil : commandTarget;
-            item.tag = static_cast<NSInteger>(id);
-            if (!spec->shortcuts.empty()) {
-                NSString *key = nil;
-                NSEventModifierFlags flags = 0;
-                NSString *shortcut = [NSString stringWithUTF8String:spec->shortcuts.front().c_str()];
-                if (MoteShortcutToKeyEquivalent(shortcut, &key, &flags)) {
-                    item.keyEquivalent = key;
-                    item.keyEquivalentModifierMask = flags;
-                }
-            }
-            if (spec->checkable)
-                item.state = NSControlStateValueOff;
-            [menu addItem:item];
-        }
-
-        if (menuSpec.id == mote::MenuId::File) {
-            // 「打开最近…」：条目在菜单展开时由 delegate（AppDelegate）重建
-            [menu addItem:[NSMenuItem separatorItem]];
-            NSMenuItem *recentHolder = [[NSMenuItem alloc] initWithTitle:@"打开最近…"
-                                                                  action:nil
-                                                           keyEquivalent:@""];
-            NSMenu *recentMenu = [[NSMenu alloc] initWithTitle:@"打开最近…"];
-            recentMenu.identifier = MoteRecentMenuIdentifier;
-            recentMenu.autoenablesItems = NO;
-            recentMenu.delegate = (id<NSMenuDelegate>)commandTarget;
-            recentHolder.submenu = recentMenu;
-            [menu addItem:recentHolder];
-        }
+        MotePopulateCommandMenu(menu, menuSpec, commandTarget, commandAction);
     }
 
-    // 窗口菜单：系统约定项
     NSMenuItem *windowHolder = [[NSMenuItem alloc] initWithTitle:@"窗口"
                                                           action:nil
                                                    keyEquivalent:@""];
     NSMenu *windowMenu = [[NSMenu alloc] initWithTitle:@"窗口"];
     windowHolder.submenu = windowMenu;
     [mainMenu addItem:windowHolder];
-    [windowMenu addItem:[[NSMenuItem alloc] initWithTitle:@"最小化"
-                                                   action:@selector(performMiniaturize:)
-                                            keyEquivalent:@"m"]];
-    [windowMenu addItem:[[NSMenuItem alloc] initWithTitle:@"关闭"
-                                                   action:@selector(performClose:)
-                                            keyEquivalent:@"w"]];
+    MotePopulateWindowMenu(windowMenu);
     // 交给系统自动维护窗口列表（多窗口切换）
     NSApp.windowsMenu = windowMenu;
-
     return mainMenu;
 }

@@ -24,7 +24,7 @@
         _controller->requestExportHtml(self.displayName.UTF8String);
         return;
     case mote::CommandId::ExportPdf:
-        if (_sourceOn) {
+        if (_view.source) {
             [self showStatus:@"源码模式下不能导出 PDF，先退出源码模式"];
             return;
         }
@@ -66,12 +66,12 @@
         _controller->toggleSource();
         return;
     case mote::CommandId::ToggleDark:
-        _followSystem = NO;
-        _darkMode = !_darkMode;
+        _view.followSystem = NO;
+        _view.dark = !_view.dark;
         [self applyTheme];
         return;
     case mote::CommandId::FollowSystem:
-        _followSystem = YES;
+        _view.followSystem = YES;
         [self applyTheme];
         return;
     case mote::CommandId::ZoomIn:

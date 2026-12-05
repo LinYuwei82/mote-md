@@ -146,32 +146,16 @@ bool reverify_manifest(const std::string &manifest_text, std::wstring *error)
     return false;
 }
 
+#include "updater_win_fenestra_download.inc"
+#include "updater_win_fenestra_install.inc"
+
 // 用户确认后：Fenestra 异步下载并校验 SHA256 → 复验清单 → Inno 静默安装 / 绿色包整树替换。
 void begin_download(HWND hwnd, const UpdateTarget &target, const std::string &manifestText)
 {
-    if (g_is_dirty && g_is_dirty()) {
-        MoteAlert(hwnd, L"请先保存", "文档有未保存的修改，保存后再更新。");
+    FenestraDownloadLayout layout;
+    if (!prepare_fenestra_download(hwnd, target, layout))
         return;
-    }
-    if (target.url.empty()) {
-        MoteAlert(hwnd, L"检查更新失败", "更新清单缺少当前安装形态对应的更新包。");
-        return;
-    }
-    if (target.sha256.empty()) {
-        MoteAlert(hwnd, L"无法校验更新包", "更新清单缺少 SHA256，已取消下载。");
-        return;
-    }
-
-    wchar_t temp[MAX_PATH] = {};
-    if (GetTempPathW(MAX_PATH, temp) == 0) {
-        MoteAlert(hwnd, L"下载失败", "无法定位临时目录。");
-        return;
-    }
-    std::error_code ec;
-    const std::filesystem::path dir = std::filesystem::path(temp) / L"Mote-update";
-    std::filesystem::create_directories(dir, ec);
-    const std::filesystem::path dest = dir / url_file_name(utf8_to_wide(target.url));
-    std::filesystem::remove(dest, ec);
+    const std::filesystem::path &dest = layout.dest;
 
     DownloadState state;
     state.expected_sha256 = target.sha256;
@@ -189,133 +173,27 @@ void begin_download(HWND hwnd, const UpdateTarget &target, const std::string &ma
     config.manifest_url = target.url;
     auto updater = std::make_unique<fns::updater::Updater>(
         std::move(config), fns::updater::make_system_http_client());
-
-    fns::updater::UpdateInfo info;
-    info.url = target.url;
-    info.sha256_hex = target.sha256;
-    info.size = target.size > 0 ? static_cast<std::uint64_t>(target.size) : 0;
-
-    fns::updater::DownloadOptions options;
-    options.max_attempts = 3;
-    options.on_progress = [&state](std::uint64_t downloaded, std::uint64_t total) {
-        state.written.store(static_cast<long long>(downloaded));
-        if (total > 0)
-            state.expected_size.store(static_cast<long long>(total));
-    };
-    options.on_complete = [&state](const fns::updater::DownloadResult &result) {
-        if (result) {
-            state.ok = true;
-        } else {
-            state.ok = false;
-            state.error = download_error_text(result.error());
-        }
-        state.finished = true;
-    };
-
-    fns::updater::AsyncDownload task =
-        updater->download_async(std::move(info), dest, std::move(options));
+    fns::updater::AsyncDownload task = updater->download_async(
+        fenestra_update_info(target), dest, fenestra_download_options(&state));
     run_download_dialog(hwnd, &state, &task);
 
     // 对话框已关闭：等待后台线程收尾（网络请求不可中断，取消在检查点生效）。
     const fns::updater::DownloadResult result = task.wait();
-    if (!result) {
-        if (result.error() == fns::updater::UpdateError::Cancelled) {
-            if (log_enabled())
-                update_log("download cancelled");
-            return;
-        }
-        std::filesystem::remove(dest, ec);
-        if (log_enabled())
-            update_log("download failed: %s", wide_to_utf8(state.error).c_str());
-        MoteAlert(hwnd, L"更新失败",
-                  state.error.empty() ? "下载更新包失败。" : wide_to_utf8(state.error));
+    if (!fenestra_download_succeeded(hwnd, dest, result, &state, layout.ec))
         return;
-    }
-    if (!state.ok) {
-        std::filesystem::remove(dest, ec);
-        MoteAlert(hwnd, L"更新失败",
-                  state.error.empty() ? "下载更新包失败。" : wide_to_utf8(state.error));
-        return;
-    }
-
-    if (!reverify_manifest(state.manifest_text, &state.error)) {
-        std::filesystem::remove(dest, ec);
-        MoteAlert(hwnd, L"更新失败", wide_to_utf8(state.error));
-        return;
-    }
 
     if (log_enabled())
         update_log("download ok bytes=%lld", state.written.load());
-
     if (target.installer) {
-        // 实际安装器是 Inno Setup（mote.iss）：参数语义与旧壳一致。
-        // runner 只负责拉起安装器并返回 0；安装完成后由 /RELAUNCH=1 重启。
-        fns::updater::NsisOptions nsis_options;
-        nsis_options.silent_args =
-            "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RELAUNCH=1";
-        const std::wstring installer = dest.wstring();
-        const std::wstring installer_args = utf8_to_wide(nsis_options.silent_args);
-        nsis_options.runner = [installer, installer_args](const std::string &) -> int {
-            const HINSTANCE launched =
-                ShellExecuteW(nullptr, L"open", installer.c_str(), installer_args.c_str(),
-                              nullptr, SW_SHOWNORMAL);
-            return reinterpret_cast<INT_PTR>(launched) > 32 ? 0 : 1;
-        };
-        auto strategy = fns::updater::make_nsis_strategy(std::move(nsis_options));
-        const auto applied = fns::updater::apply_update(dest, *strategy);
-        if (!applied) {
-            MoteAlert(hwnd, L"无法启动安装程序",
-                      "更新包已下载，请手动运行：\n" + wide_to_utf8(dest.wstring()));
-            return;
-        }
-        if (log_enabled())
-            update_log("installer launched, quitting");
-        if (g_quit)
-            g_quit();
+        launch_fenestra_installer(hwnd, dest);
         return;
     }
 
-    // 绿色包：解压到临时目录 → 整树替换当前安装目录 → 启动新版本。
-    const std::filesystem::path extract_dir = dir / L"extracted";
-    std::filesystem::remove_all(extract_dir, ec);
-    std::filesystem::create_directories(extract_dir, ec);
-    const std::filesystem::path current = current_executable_path();
-    const std::wstring preferred_name =
-        current.empty() ? L"Mote.exe" : current.filename().wstring();
     std::filesystem::path package_exe;
-    bool applied_ok = false;
     std::filesystem::path install_root;
-    if (extract_zip(dest, extract_dir)) {
-        package_exe = find_package_executable(extract_dir, preferred_name);
-        if (!package_exe.empty()) {
-            install_root = current.parent_path();
-            auto strategy = fns::updater::make_green_tree_strategy(install_root);
-            applied_ok = static_cast<bool>(
-                fns::updater::apply_update(package_exe.parent_path(), *strategy));
-        }
-    }
-
-    if (applied_ok) {
-        const std::filesystem::path relaunch = install_root / package_exe.filename();
-        const HINSTANCE launched =
-            ShellExecuteW(nullptr, L"open", relaunch.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        if (reinterpret_cast<INT_PTR>(launched) <= 32) {
-            MoteAlert(hwnd, L"更新已完成",
-                      "新版本已就位，请手动启动：\n" + wide_to_utf8(relaunch.wstring()));
-        }
-        if (log_enabled())
-            update_log("green tree applied, quitting");
-        if (g_quit)
-            g_quit();
+    if (apply_fenestra_green_tree(layout.dir, dest, package_exe, install_root, layout.ec)) {
+        finish_fenestra_green_update(hwnd, package_exe, install_root);
         return;
     }
-
-    // 回退：保持旧行为，让用户手动解压覆盖。
-    MoteAlert(hwnd, L"更新包已下载",
-              "已通过清单签名与 SHA256 校验：\n" + wide_to_utf8(dest.wstring())
-                  + "\n\n将打开所在文件夹并退出 Mote，解压覆盖后重新打开即可。");
-    const std::wstring args = L"/select,\"" + dest.wstring() + L"\"";
-    ShellExecuteW(hwnd, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
-    if (g_quit)
-        g_quit();
+    show_fenestra_manual_package(hwnd, dest);
 }

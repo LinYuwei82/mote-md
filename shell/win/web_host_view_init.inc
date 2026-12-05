@@ -71,6 +71,8 @@ void WebHostView::initialize()
     }
 }
 
+#include "web_host_view_events.inc"
+
 void WebHostView::on_controller_created(HRESULT result, ICoreWebView2Controller *controller)
 {
     if (FAILED(result) || !controller) {
@@ -79,108 +81,27 @@ void WebHostView::on_controller_created(HRESULT result, ICoreWebView2Controller 
     }
     controller_ = controller;
     controller_->put_IsVisible(TRUE);
-
-    // 关掉 WebView2 自带的 HTML5 外部拖放：开着时 Chromium 会占用子窗口的
-    // IDropTarget，宿主注册的文件拖放收不到 Drop（拖进来毫无反应）。
-    // 编辑器页面本身不需要 HTML5 拖放，文件拖放统一走 shell/win/drop_target。
-    Microsoft::WRL::ComPtr<ICoreWebView2Controller4> controller4;
-    if (SUCCEEDED(controller_.As(&controller4)) && controller4)
-        controller4->put_AllowExternalDrop(FALSE);
-
-    RECT bounds = {};
-    GetClientRect(parent_, &bounds);
-    controller_->put_Bounds(bounds);
+    prepare_webview_controller(controller_, parent_);
 
     if (FAILED(controller_->get_CoreWebView2(webview_.GetAddressOf())) || !webview_) {
         fail(L"WebView2 初始化失败。");
         return;
     }
 
-    // Chromium 自带的浏览器快捷键会先于 AcceleratorKeyPressed 吃掉部分组合键
-    // （典型是 Ctrl+Shift+S），让外壳的菜单快捷键无法触发。页面自己处理了
-    // Ctrl+S/O/Z/Y，查找条等也在页面里实现，关掉这批内部快捷键不会丢功能。
     // 必须在 get_CoreWebView2 之后设置：此前 webview_ 还是空的，条件会直接短路。
-    Microsoft::WRL::ComPtr<ICoreWebView2Settings> settings;
-    Microsoft::WRL::ComPtr<ICoreWebView2Settings3> settings3;
-    if (SUCCEEDED(webview_->get_Settings(&settings)) && settings
-        && SUCCEEDED(settings.As(&settings3)) && settings3)
-        settings3->put_AreBrowserAcceleratorKeysEnabled(FALSE);
-
+    prepare_webview_settings(webview_.Get());
     webview_->AddScriptToExecuteOnDocumentCreated(kBridgeScript, nullptr);
 
-    // 页面消息：先比对 URL fragment 的页面代次，丢掉上一个页面迟到的消息
-    webview_->add_WebMessageReceived(
-        Microsoft::WRL::Callback<ICoreWebView2WebMessageReceivedEventHandler>(
-            [this](ICoreWebView2 *, ICoreWebView2WebMessageReceivedEventArgs *args) -> HRESULT {
-                if (!*alive_ || !args || !message_)
-                    return S_OK;
-                LPWSTR source = nullptr;
-                LPWSTR json = nullptr;
-                args->get_Source(&source);
-                args->get_WebMessageAsJson(&json);
-                const bool current = source && is_current_source(source);
-                if (current && json)
-                    message_(wide_to_utf8(json));
-                if (source)
-                    CoTaskMemFree(source);
-                if (json)
-                    CoTaskMemFree(json);
-                return S_OK;
-            })
-            .Get(),
-        &message_token_);
-
-    webview_->add_NavigationCompleted(
-        Microsoft::WRL::Callback<ICoreWebView2NavigationCompletedEventHandler>(
-            [this](ICoreWebView2 *, ICoreWebView2NavigationCompletedEventArgs *args) -> HRESULT {
-                if (!*alive_)
-                    return S_OK;
-                BOOL success = FALSE;
-                if (args)
-                    args->get_IsSuccess(&success);
-                if (!success) {
-                    fail(L"编辑器页面加载失败。");
-                    return S_OK;
-                }
-                log_line(L"page loaded");
-                mote::perfMark("win:nav_finish");
-                if (page_loaded_)
-                    page_loaded_();
-                return S_OK;
-            })
-            .Get(),
-        &navigation_token_);
-
-    // WebView2 在消息循环之前截获键盘，TranslateAccelerator 只对原生菜单生效；
-    // 编辑区里的组合键统一在这里交给外壳（Ctrl+V 的图片粘贴也走这条）。
-    if (accelerator_) {
-        controller_->add_AcceleratorKeyPressed(
-            Microsoft::WRL::Callback<ICoreWebView2AcceleratorKeyPressedEventHandler>(
-                [this](ICoreWebView2Controller *,
-                       ICoreWebView2AcceleratorKeyPressedEventArgs *args) -> HRESULT {
-                    if (!*alive_ || !args || !accelerator_)
-                        return S_OK;
-                    COREWEBVIEW2_KEY_EVENT_KIND kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN;
-                    args->get_KeyEventKind(&kind);
-                    if (kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
-                        && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN)
-                        return S_OK;
-                    UINT key = 0;
-                    args->get_VirtualKey(&key);
-                    WORD modifiers = 0;
-                    if (GetKeyState(VK_CONTROL) < 0)
-                        modifiers |= FCONTROL;
-                    if (GetKeyState(VK_SHIFT) < 0)
-                        modifiers |= FSHIFT;
-                    if (GetKeyState(VK_MENU) < 0)
-                        modifiers |= FALT;
-                    if (accelerator_(key, modifiers))
-                        args->put_Handled(TRUE);
-                    return S_OK;
-                })
-                .Get(),
-            &accelerator_token_);
-    }
+    WebHostEventCallbacks callbacks;
+    callbacks.alive = alive_;
+    callbacks.generation = &generation_;
+    callbacks.message = message_;
+    callbacks.page_loaded = page_loaded_;
+    callbacks.load_failed = [this] { fail(L"编辑器页面加载失败。"); };
+    callbacks.accelerator = accelerator_;
+    register_web_message_event(webview_.Get(), &message_token_, callbacks);
+    register_navigation_event(webview_.Get(), &navigation_token_, callbacks);
+    register_accelerator_event(controller_.Get(), &accelerator_token_, callbacks);
 
     if (page_pending_) {
         page_pending_ = false;

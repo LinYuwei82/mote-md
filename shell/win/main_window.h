@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include "core/command_table.h"
+#include "shell/window_session.h"
 
 #include <cstdint>
 #include <memory>
@@ -125,29 +126,15 @@ private:
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
     std::string pending_path_;
-    // 下一次 load_page 是否为空白启动：WebHostView 据此注入 MOTE_START_BLANK
-    bool blank_load_ = false;
     std::unique_ptr<WebHostView> host_;
     std::unique_ptr<ShellHost> shell_;
     std::unique_ptr<mote::EditorController> controller_;
     HMENU recent_menu_ = nullptr;
     HWND drop_hwnd_ = nullptr;
     void *drop_target_ = nullptr;
-    std::string file_path_;
-    std::string last_dir_;
-    std::string last_text_;
+    mote::shell::DocumentSession doc_;
+    mote::shell::ViewPreferences view_;
+    mote::shell::SaveContinuation<AfterSave> after_;
     std::string pending_status_;
-    bool save_as_requested_ = false;
-    // 当前文档原始换行风格：编辑器内部统一 LF，写回时按此还原 CRLF，
-    // 否则打开一个 CRLF 文件再保存会把整篇改成 LF（Git 里表现为全文件 diff）
-    bool crlf_ = false;
-    bool toc_on_ = false;
-    bool source_on_ = false;
-    bool follow_system_ = true;
-    bool dark_mode_ = false;
     std::vector<std::string> drop_probe_paths_;
-    double last_zoom_ = 1.0;
-    AfterSave after_save_ = AfterSave::None;
-    std::string after_save_path_;
-    std::string after_save_text_;
 };

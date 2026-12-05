@@ -7,10 +7,10 @@ void MoteMainWindow::new_document()
 
 void MoteMainWindow::start_new_document()
 {
-    file_path_.clear();
-    last_text_.clear();
-    crlf_ = false; // 新文档用 LF，和编辑器内部表示一致
-    save_as_requested_ = false;
+    doc_.path.clear();
+    doc_.last_text.clear();
+    doc_.crlf = false; // 新文档用 LF，和编辑器内部表示一致
+    doc_.save_as_requested = false;
     controller_->newDocument();
     update_title();
     status_message("已新建空白文档（未命名，保存时会询问位置）");
@@ -23,19 +23,19 @@ void MoteMainWindow::save_requested_text(const std::string &text)
 
 void MoteMainWindow::begin_save_as(bool save_as)
 {
-    save_as_requested_ = save_as;
+    doc_.save_as_requested = save_as;
     if (controller_)
         controller_->requestSnapshot();
 }
 
 void MoteMainWindow::save_text(const std::string &text)
 {
-    const bool wants_save_as = save_as_requested_;
-    save_as_requested_ = false;
+    const bool wants_save_as = doc_.save_as_requested;
+    doc_.save_as_requested = false;
 
-    std::string path = file_path_;
+    std::string path = doc_.path;
     if (path.empty() || wants_save_as) {
-        const std::string dir = last_dir_.empty() ? documents_dir() : last_dir_;
+        const std::string dir = doc_.directory.empty() ? documents_dir() : doc_.directory;
         std::string suggested = path;
         if (suggested.empty())
             suggested = dir + "\\未命名.md";
@@ -55,12 +55,12 @@ void MoteMainWindow::save_text(const std::string &text)
         return;
     }
 
-    file_path_ = path;
-    last_dir_ = parent_dir(path);
-    last_text_ = text;
+    doc_.path = path;
+    doc_.directory = parent_dir(path);
+    doc_.last_text = text;
     controller_->notifySaved(text);
     // 另存为可能换了目录：图片落盘位置跟随新的 .md 路径
-    controller_->setBaseDir(last_dir_);
+    controller_->setBaseDir(doc_.directory);
     update_title();
     recent_files().add(path);
     log_line("NATIVE save " + path);
@@ -72,7 +72,7 @@ bool MoteMainWindow::write_text(const std::string &text, const std::string &path
 {
     // 编辑器内部统一 LF；原文件是 CRLF 时还原，避免「打开再保存」把整篇行尾改掉
     std::string payload = text;
-    if (crlf_) {
+    if (doc_.crlf) {
         payload.clear();
         payload.reserve(text.size() + text.size() / 16);
         for (const char c : text) {
@@ -90,13 +90,13 @@ bool MoteMainWindow::write_text(const std::string &text, const std::string &path
 
 void MoteMainWindow::prompt_export_pdf()
 {
-    if (!controller_ || file_path_.empty())
+    if (!controller_ || doc_.path.empty())
         return;
-    std::string base = file_name(file_path_);
+    std::string base = file_name(doc_.path);
     const size_t dot = base.find_last_of('.');
     if (dot != std::string::npos)
         base = base.substr(0, dot);
-    const std::string suggested = parent_dir(file_path_) + "\\" + base + ".pdf";
+    const std::string suggested = parent_dir(doc_.path) + "\\" + base + ".pdf";
 
     if (!env_value("MOTE_PDF_PROMPT").empty()) {
         log_line("NATIVE pdf suggested=" + suggested);
@@ -123,15 +123,15 @@ void MoteMainWindow::export_html_ready(const std::string &html)
     }
 
     std::string suggested;
-    if (file_path_.empty()) {
-        const std::string dir = last_dir_.empty() ? documents_dir() : last_dir_;
+    if (doc_.path.empty()) {
+        const std::string dir = doc_.directory.empty() ? documents_dir() : doc_.directory;
         suggested = dir + "\\未命名.html";
     } else {
-        std::string base = file_name(file_path_);
+        std::string base = file_name(doc_.path);
         const size_t dot = base.find_last_of('.');
         if (dot != std::string::npos)
             base = base.substr(0, dot);
-        suggested = parent_dir(file_path_) + "\\" + base + ".html";
+        suggested = parent_dir(doc_.path) + "\\" + base + ".html";
     }
 
     if (!env_value("MOTE_EXPORT_PROMPT").empty()) {
@@ -148,9 +148,9 @@ void MoteMainWindow::export_html_ready(const std::string &html)
     path = with_extension(path, "html");
 
     // 图片相对路径按 .md 所在目录解析；未命名文档退回上次目录
-    const std::string base_dir = file_path_.empty()
-        ? (last_dir_.empty() ? documents_dir() : last_dir_)
-        : parent_dir(file_path_);
+    const std::string base_dir = doc_.path.empty()
+        ? (doc_.directory.empty() ? documents_dir() : doc_.directory)
+        : parent_dir(doc_.path);
     int missing = 0;
     const std::string filled = MoteInlineLocalImages(html, base_dir, &missing);
     if (!write_text_file(path, filled)) {
@@ -211,9 +211,7 @@ bool MoteMainWindow::prepare_for_replace(AfterSave after, const std::string &pat
     case MoteSaveChoice::Discard:
         return true;
     case MoteSaveChoice::Save:
-        after_save_ = after;
-        after_save_path_ = path;
-        after_save_text_ = text;
+        after_.set(after, path, text);
         controller_->requestSnapshot();
         return false;
     }
@@ -222,9 +220,9 @@ bool MoteMainWindow::prepare_for_replace(AfterSave after, const std::string &pat
 
 void MoteMainWindow::run_after_save()
 {
-    const AfterSave after = after_save_;
-    const std::string path = after_save_path_;
-    const std::string text = after_save_text_;
+    const AfterSave after = after_.action;
+    const std::string path = after_.path;
+    const std::string text = after_.text;
     reset_after_save();
 
     switch (after) {
@@ -254,9 +252,7 @@ void MoteMainWindow::run_after_save()
 
 void MoteMainWindow::reset_after_save()
 {
-    after_save_ = AfterSave::None;
-    after_save_path_.clear();
-    after_save_text_.clear();
+    after_.reset();
 }
 
 bool MoteMainWindow::confirm_close()
@@ -270,7 +266,7 @@ bool MoteMainWindow::confirm_close()
     case MoteSaveChoice::Discard:
         return true;
     case MoteSaveChoice::Save:
-        after_save_ = AfterSave::Close;
+        after_.action = AfterSave::Close;
         controller_->requestSnapshot();
         return false;
     }

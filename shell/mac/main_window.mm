@@ -4,6 +4,7 @@
 #import "html_export.h"
 #import "menus.h"
 #import "web_host_view.h"
+#import "window_session_mac.h"
 
 #include "core/command_table.h"
 #include "core/editor_controller.h"
@@ -37,15 +38,9 @@ NSNotificationName const MoteWindowWillCloseNotification = @"MoteWindowWillClose
 @interface MoteMainWindow () <NSWindowDelegate>
 @property(nonatomic, strong) NSWindow *window;
 @property(nonatomic, strong) MoteWebHostView *host;
-@property(nonatomic, copy) NSString *filePath;
-@property(nonatomic, copy) NSString *lastDir;
-@property(nonatomic, copy) NSString *lastText;
-@property(nonatomic, copy) NSString *afterSavePath;
-@property(nonatomic, copy) NSString *afterSaveText;
-@property(nonatomic) MoteAfterSave afterSave;
-@property(nonatomic) BOOL saveAsRequested;
-@property(nonatomic) BOOL followSystem;
-@property(nonatomic) BOOL darkMode;
+@property(nonatomic, strong) MoteDocumentSession *document;
+@property(nonatomic, strong) MoteViewPreferences *view;
+@property(nonatomic, strong) MoteSaveContinuation *after;
 @property(nonatomic, copy) NSString *lastStatus;
 
 - (void)evaluateScript:(const std::string &)script;
@@ -110,9 +105,6 @@ static std::vector<std::string> MotePathsToVector(NSArray<NSString *> *paths)
 @implementation MoteMainWindow {
     std::unique_ptr<ShellHost> _shell;
     std::unique_ptr<mote::EditorController> _controller;
-    BOOL _tocOn;
-    BOOL _sourceOn;
-    double _lastZoom;
 }
 
 #include "main_window_core.inc"

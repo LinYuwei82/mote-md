@@ -12,21 +12,21 @@ void MoteMainWindow::layout()
 // 页面下发脚本，WebView2 尚未创建时会被丢弃。
 void MoteMainWindow::start_blank_document()
 {
-    file_path_.clear();
-    last_dir_.clear();
-    last_text_.clear();
-    crlf_ = false;
-    save_as_requested_ = false;
-    blank_load_ = true;
+    doc_.path.clear();
+    doc_.directory.clear();
+    doc_.last_text.clear();
+    doc_.crlf = false;
+    doc_.save_as_requested = false;
+    doc_.blank_load = true;
     controller_->startBlank();
     update_title();
 }
 
 std::wstring MoteMainWindow::display_name() const
 {
-    if (file_path_.empty())
+    if (doc_.path.empty())
         return L"未命名";
-    return utf8_to_wide(file_name(file_path_));
+    return utf8_to_wide(file_name(doc_.path));
 }
 
 void MoteMainWindow::update_title()
@@ -46,7 +46,7 @@ void MoteMainWindow::open_document()
 {
     if (!prepare_for_replace(AfterSave::OpenDialog, ""))
         return;
-    const std::string dir = last_dir_.empty() ? documents_dir() : last_dir_;
+    const std::string dir = doc_.directory.empty() ? documents_dir() : doc_.directory;
     const std::string path = MoteOpenMarkdownDialog(hwnd_, dir);
     if (!path.empty())
         open_path(path);
@@ -108,7 +108,7 @@ void MoteMainWindow::set_pending_path(const std::string &path)
 
 void MoteMainWindow::open_path(const std::string &path)
 {
-    // 命令行参数、拖放路径等可能是相对路径；统一转绝对，确保 file_path_ / last_dir_ /
+    // 命令行参数、拖放路径等可能是相对路径；统一转绝对，确保 doc_.path / doc_.directory /
     // 页面加载（临时 HTML + base href）都基于真实磁盘位置。
     std::string resolved = path;
     try {
@@ -126,12 +126,12 @@ void MoteMainWindow::open_path(const std::string &path)
     }
     mote::perfMark("win:file_read_done");
 
-    file_path_ = resolved;
-    last_dir_ = parent_dir(resolved);
-    last_text_ = text;
+    doc_.path = resolved;
+    doc_.directory = parent_dir(resolved);
+    doc_.last_text = text;
     // 记录原文件行尾风格，保存时原样写回（编辑器内部按 LF 工作）
-    crlf_ = text.find("\r\n") != std::string::npos;
-    controller_->setMarkdown(text, last_dir_);
+    doc_.crlf = text.find("\r\n") != std::string::npos;
+    controller_->setMarkdown(text, doc_.directory);
     update_title();
     recent_files().add(resolved);
     log_line("NATIVE open " + path);

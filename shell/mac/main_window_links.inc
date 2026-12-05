@@ -44,7 +44,7 @@
         if ([decoded hasPrefix:@"/"]) {
             target = decoded;
         } else {
-            target = [self.lastDir stringByAppendingPathComponent:decoded];
+            target = [self.document.directory stringByAppendingPathComponent:decoded];
         }
     } else {
         [self showStatus:[NSString stringWithFormat:@"不支持打开的链接类型：%@", href]];

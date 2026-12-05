@@ -9,9 +9,10 @@
     if (!self)
         return nil;
 
-    _followSystem = YES;
-    _darkMode = [self systemIsDark];
-    _lastZoom = 1.0;
+    _document = [[MoteDocumentSession alloc] init];
+    _view = [[MoteViewPreferences alloc] init];
+    _after = [[MoteSaveContinuation alloc] init];
+    _view.dark = [self systemIsDark];
 
     NSRect frame = NSMakeRect(0, 0, 1180, 820);
     NSWindow *window = [[NSWindow alloc]

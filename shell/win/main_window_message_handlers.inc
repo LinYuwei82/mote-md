@@ -30,7 +30,7 @@ LRESULT MoteMainWindow::handle_create(HWND hwnd)
     layout();
 
     SetMenu(hwnd, mote::win::build_main_menu(&recent_menu_));
-    follow_system_ = true;
+    view_.follow_system = true;
     apply_theme();
     // 更新模块不直接依赖 EditorController：脏标记与退出都由这里注入。
     // 多窗口下按「当前活跃窗口」动态取，避免指向已销毁实例。
@@ -160,7 +160,7 @@ bool MoteMainWindow::handle_timer(HWND hwnd, WPARAM wparam, LRESULT *result)
 
 bool MoteMainWindow::handle_setting_change(WPARAM wparam, LPARAM lparam, LRESULT *result)
 {
-    if (wparam == WM_SETTINGCHANGE && lparam && follow_system_
+    if (wparam == WM_SETTINGCHANGE && lparam && view_.follow_system
         && std::wcscmp(reinterpret_cast<const wchar_t *>(lparam),
                        L"ImmersiveColorSet") == 0) {
         apply_theme();

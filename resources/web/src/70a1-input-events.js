@@ -1,103 +1,101 @@
   (function inputEventsModule() {
   /* ---------------- DOM 事件 ---------------- */
 
-  // 点击渲染态时记录光标大致位置，切到源码态后尽量落在同一处
-  document.addEventListener('mousedown', function (event) {
-    // 任何一次按下都结束自建跨块选区：原生选区接管，覆盖层不能残留
-    Cross.clearCrossSelection();
-    var el = CaretCode.blockOf(event.target);
-    if (!el || !document.caretRangeFromPoint) {
-      CaretEdit.clearPendingOffset();
-      return;
-    }
-
-    // 语言徽标：单击打开语言选择器，不进入代码编辑态。捕获阶段 preventDefault
-    // 后原生不会把焦点/光标挪进徽标；下拉挂在 body 上，不受代码块 overflow 影响。
-    var badgeHit = LayoutCode.isCodeBlock(el) && event.target.closest
+  function handleLanguageBadge(event, el) {
+    var badge = LayoutCode.isCodeBlock(el) && event.target.closest
       ? event.target.closest('.code-lang') : null;
-    if (badgeHit) {
-      event.preventDefault();
+    if (!badge)
+      return false;
+    // 捕获阶段 preventDefault 后原生不会把焦点/光标挪进徽标；下拉挂在 body 上，
+    // 不受代码块 overflow 影响。
+    event.preventDefault();
+    CaretEdit.clearPendingOffset();
+    Menus.openLangMenu(el, badge);
+    return true;
+  }
+
+  function handleGutterClick(event, el) {
+    var gutter = LayoutCode.isCodeBlock(el) && event.target.closest
+      ? event.target.closest('.gutter') : null;
+    if (!gutter)
+      return false;
+    // 行号栏不可编辑：光标放到同一行代码行首，绝不能落进栏里，否则输入会
+    // 写进行号栏或 <pre> 外层，破坏结构。
+    event.preventDefault();
+    var code = LayoutCode.codeEl(el);
+    if (!code)
+      return true;
+    var offset = LayoutCode.codeLineStart(code,
+      LayoutCode.gutterLineAt(gutter, event.clientY));
+    if (el.classList.contains('editing'))
+      CaretOffset.setSelectionRange(code, offset);
+    else {
+      CaretEdit.setPendingOffset(offset);
+      el.focus();
+    }
+    return true;
+  }
+
+  function handleTableBlankClick(event, el) {
+    if (!Config.INLINE_PROTO || !el.classList.contains('table'))
+      return false;
+    var tableHit = document.caretRangeFromPoint(event.clientX, event.clientY);
+    var hitNode = tableHit ? tableHit.startContainer : null;
+    var hitParent = hitNode ? (hitNode.nodeType === 1 ? hitNode : hitNode.parentNode) : null;
+    var cell = hitParent && hitParent.closest ? hitParent.closest('th,td') : null;
+    if (cell && cell.closest('.tbl-align'))
+      cell = null;
+    if (cell)
+      return false;
+    var nearest = CaretEdit.cellFromPoint(el, event.clientX, event.clientY);
+    if (!nearest)
+      return true;
+    event.preventDefault();
+    if (!el.classList.contains('editing')) {
       CaretEdit.clearPendingOffset();
-      Menus.openLangMenu(el, badgeHit);
-      return;
+      el.focus();
     }
+    CaretEdit.caretInCellEnd(nearest);
+    return true;
+  }
 
-    // 行号栏不可编辑：点它时把光标放到同一行的代码行首，绝不让光标落进栏里
-    // （否则接下来的输入会写进行号栏或 <pre> 外层，结构会坏）。
-    var gutter = LayoutCode.isCodeBlock(el) && event.target.closest ? event.target.closest('.gutter') : null;
-    if (gutter) {
-      event.preventDefault();
-      var code = LayoutCode.codeEl(el);
-      if (!code)
-        return;
-      var offset = LayoutCode.codeLineStart(code, LayoutCode.gutterLineAt(gutter, event.clientY));
-      if (el.classList.contains('editing')) {
-        CaretOffset.setSelectionRange(code, offset);
-      } else {
-        CaretEdit.setPendingOffset(offset);
-        el.focus();
-      }
-      return;
-    }
+  function handleHorizontalRuleClick(event, el) {
+    if (!Config.INLINE_PROTO || !el.classList.contains('hr')
+        || !el.classList.contains('editing'))
+      return false;
+    var source = el.querySelector('.hr-src');
+    var hit = document.caretRangeFromPoint(event.clientX, event.clientY);
+    var inSource = source && hit
+      && (source === hit.startContainer || source.contains(hit.startContainer));
+    if (!source || inSource)
+      return false;
+    // 点到横线本身而不是叠在上面的原文时，光标放回原文行尾。
+    event.preventDefault();
+    CellEdit.caretAtEdge(source, false);
+    return true;
+  }
 
-    // 表格：点在格线、边框或格内标记上时，光标必须收回单元格里
-    if (Config.INLINE_PROTO && el.classList.contains('table')) {
-      var tableHit = document.caretRangeFromPoint(event.clientX, event.clientY);
-      var hitNode = tableHit ? tableHit.startContainer : null;
-      var hitParent = hitNode ? (hitNode.nodeType === 1 ? hitNode : hitNode.parentNode) : null;
-      var cell = hitParent && hitParent.closest ? hitParent.closest('th,td') : null;
-      if (cell && cell.closest('.tbl-align'))
-        cell = null;
-      if (!cell) {
-        var nearest = CaretEdit.cellFromPoint(el, event.clientX, event.clientY);
-        if (nearest) {
-          event.preventDefault();
-          if (!el.classList.contains('editing')) {
-            CaretEdit.clearPendingOffset();
-            el.focus();
-          }
-          CaretEdit.caretInCellEnd(nearest);
-        }
-        return;
-      }
-    }
-
-    // 分隔线：点到横线本身（而不是叠在上面的原文）时，光标放回原文行尾
-    if (Config.INLINE_PROTO && el.classList.contains('hr') && el.classList.contains('editing')) {
-      var hrSrc = el.querySelector('.hr-src');
-      var hrHit = document.caretRangeFromPoint(event.clientX, event.clientY);
-      var inSource = hrSrc && hrHit
-        && (hrSrc === hrHit.startContainer || hrSrc.contains(hrHit.startContainer));
-      if (hrSrc && !inSource) {
+  function keepEditingCaretInCode(event, el) {
+    if (!el.classList.contains('editing'))
+      return false;
+    // 点在代码块空白处可能让光标落到 <pre>/块外；收回 <code> 末尾。
+    if (LayoutCode.isCodeBlock(el) && document.caretRangeFromPoint) {
+      var inner = LayoutCode.codeEl(el);
+      var hit = document.caretRangeFromPoint(event.clientX, event.clientY);
+      if (inner && hit && hit.startContainer !== inner
+          && !inner.contains(hit.startContainer)) {
         event.preventDefault();
-        CellEdit.caretAtEdge(hrSrc, false);
-        return;
+        CaretOffset.setSelectionRange(inner, inner.textContent.length);
       }
     }
+    CaretEdit.clearPendingOffset();
+    return true;
+  }
 
-    if (el.classList.contains('editing')) {
-      // 代码块已经在编辑态时，点在块内空白处（行号栏右侧、代码下方）可能让
-      // 光标落到 <pre>/块外，后续输入会写坏结构：这里把光标收回 <code> 末尾。
-      if (LayoutCode.isCodeBlock(el) && document.caretRangeFromPoint) {
-        var inner = LayoutCode.codeEl(el);
-        var hitRange = document.caretRangeFromPoint(event.clientX, event.clientY);
-        if (inner && hitRange && hitRange.startContainer !== inner
-            && !inner.contains(hitRange.startContainer)) {
-          event.preventDefault();
-          CaretOffset.setSelectionRange(inner, inner.textContent.length);
-        }
-      }
-      CaretEdit.clearPendingOffset();
-      return;
-    }
+  function rememberPendingCaret(event, el) {
     var range = document.caretRangeFromPoint(event.clientX, event.clientY);
-    if (!range) {
-      CaretEdit.clearPendingOffset();
-      return;
-    }
-    // 代码块只统计 <code> 正文，行号栏的数字不能算进偏移
     var scope = LayoutCode.isCodeBlock(el) ? LayoutCode.codeEl(el) : el;
-    if (!scope) {
+    if (!range || !scope) {
       CaretEdit.clearPendingOffset();
       return;
     }
@@ -110,6 +108,22 @@
       return;
     }
     CaretEdit.setPendingOffset(prefix.toString().length);
+  }
+
+  // 点击渲染态时记录光标大致位置，切到源码态后尽量落在同一处。
+  document.addEventListener('mousedown', function (event) {
+    // 任何一次按下都结束自建跨块选区：原生选区接管，覆盖层不能残留。
+    Cross.clearCrossSelection();
+    var el = CaretCode.blockOf(event.target);
+    if (!el || !document.caretRangeFromPoint) {
+      CaretEdit.clearPendingOffset();
+      return;
+    }
+    if (handleLanguageBadge(event, el) || handleGutterClick(event, el)
+        || handleTableBlankClick(event, el) || handleHorizontalRuleClick(event, el)
+        || keepEditingCaretInCode(event, el))
+      return;
+    rememberPendingCaret(event, el);
   }, true);
 
   Core.root.addEventListener('focusin', function (event) {

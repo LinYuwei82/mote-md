@@ -9,7 +9,7 @@
     if (choice == MoteSaveChoiceDiscard)
         return YES;
 
-    self.afterSave = MoteAfterSaveTerminate;
+    self.after.action = MoteAfterSaveTerminate;
     _controller->requestSnapshot();
     return NO;
 }
@@ -41,7 +41,7 @@
     if (choice == MoteSaveChoiceDiscard)
         return YES;
 
-    self.afterSave = MoteAfterSaveClose;
+    self.after.action = MoteAfterSaveClose;
     _controller->requestSnapshot();
     return NO;
 }

@@ -111,8 +111,8 @@ powershell -ExecutionPolicy Bypass -File tools\package\package_windows.ps1
 powershell -ExecutionPolicy Bypass -File packaging\build_installer.ps1
 ```
 
-验收与实测记录见 [docs/REBUILD-GUIDE.md](docs/REBUILD-GUIDE.md) 与 [docs/发布工作流.md](docs/发布工作流.md)；
-打包细节见 [packaging/PACKAGING.md](packaging/PACKAGING.md) 第 6 节。
+验收与实测记录见 [docs/REBUILD-GUIDE.md](docs/REBUILD-GUIDE.md)、[docs/REBUILD-PITFALLS.md](docs/REBUILD-PITFALLS.md) 与 [docs/发布工作流.md](docs/发布工作流.md)；
+打包细节见 [packaging/PACKAGING.md](packaging/PACKAGING.md) 第 6 节，历史验收记录见 [packaging/HISTORICAL-ACCEPTANCE.md](packaging/HISTORICAL-ACCEPTANCE.md)。
 
 快捷键说明：`Ctrl+Shift+S`（另存为）与 `Ctrl+Alt+E`（导出 HTML）会被 WebView2/Chromium 在浏览器层先消费，外壳用进程内低级键盘钩子提前截获，键位与 mac 侧保持一致（`Cmd` 对应 `Ctrl`）；其余 `Ctrl+S/O/P/…`、`Ctrl+Shift+L/D`、`Ctrl+/` 走 `AcceleratorKeyPressed` 分发。
 
@@ -295,10 +295,10 @@ package.json / vite.config.mjs  Fenestra 开发态前端构建与 dev server 配
 - [docs/release-notes-1.0.4.html](docs/release-notes-1.0.4.html)：1.0.4 发布说明（Windows 编码识别、构建号修正）
 - [docs/release-notes-1.0.3.html](docs/release-notes-1.0.3.html) / [1.0.2](docs/release-notes-1.0.2.html) / [1.0.1](docs/release-notes-1.0.1.html) / [1.0.0](docs/release-notes-1.0.0.html)：1.0 各版发布说明
 - [docs/release-notes-0.3.9.md](docs/release-notes-0.3.9.md) / [docs/release-notes-0.3.10.md](docs/release-notes-0.3.10.md)：0.3.x 近期版本发行说明（Windows 应用内更新、新图标）
-- [docs/REBUILD-GUIDE.md](docs/REBUILD-GUIDE.md)：复刻技术手册（历史归档；顶部有当前做法摘要，含坑清单 P1–P43）
+- [docs/REBUILD-GUIDE.md](docs/REBUILD-GUIDE.md)：复刻技术手册（历史归档；顶部有当前做法摘要）；[坑清单 P01–P43](docs/REBUILD-PITFALLS.md) 与 [打包坑点详解](docs/REBUILD-PACKAGING-PITFALLS.md) 单独成篇
 - [docs/Windows-启动性能测量与优化方案.md](docs/Windows-启动性能测量与优化方案.md)：Windows 启动链路测量与优化方案（1.0.36 实测，1.0.37 已落地部分项）
 - [docs/回滚Runbook.md](docs/回滚Runbook.md)：清单 / appcast / 整版本回退的紧急操作
-- [packaging/PACKAGING.md](packaging/PACKAGING.md)：打包、产物与验收记录（含 Qt 时代历史数据，当前命令以本节与脚本为准）
+- [packaging/PACKAGING.md](packaging/PACKAGING.md)：打包、产物与验收记录（当前命令以本节与脚本为准）；[Qt 时代历史验收记录](packaging/HISTORICAL-ACCEPTANCE.md)
 - [docs/WEBVIEW-ARCHITECTURE.md](docs/WEBVIEW-ARCHITECTURE.md)：历史归档（Qt 时代路径已过时；块模型、消息协议与按键链路仍有效）
 - [docs/COLLAB.md](docs/COLLAB.md)：macOS + Windows 双机协作（clone、分工、冲突、Windows 环境）
 - [packaging/WINDOWS-SETUP.md](packaging/WINDOWS-SETUP.md)：Windows 端 Git 接入（凭据、行尾、验收与冲突处理）
