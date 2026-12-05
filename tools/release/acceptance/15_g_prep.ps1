@@ -24,6 +24,7 @@ Start-Sleep -Seconds 2
 if (Test-Path $gbase) { Remove-Item $gbase -Recurse -Force }
 New-Item -ItemType Directory -Force $gbase | Out-Null
 Expand-Archive $zip (Join-Path $gbase 'x') -Force
+New-Item -ItemType Directory -Force (Join-Path $gbase 'portable') | Out-Null
 Move-Item (Join-Path $gbase 'x\Mote-Windows') $port
 Remove-Item (Join-Path $gbase 'x') -Recurse -Force
 $portExe = Join-Path $port 'Mote.exe'
@@ -45,8 +46,8 @@ Write-Host "installed(901): version=$instVer"
 #    精确路径，勿递归找最新——build 树里有 Fenestra 产物的 Mote.exe 暂存副本
 $legacy = Join-Path $mote 'build\windows\Mote.exe'
 if (-not (Test-Path $legacy)) { throw "legacy Mote.exe not found at $legacy (先补跑 02_build)" }
-$legacyAscii = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($legacy))
-if ($legacyAscii -notmatch 'MoteAboutDialog') { throw "build\windows\Mote.exe is not the old shell: $legacy" }
+$legacyU = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($legacy))
+if ($legacyU -notmatch 'MoteAboutDialog') { throw "build\windows\Mote.exe is not the old shell: $legacy" }
 Write-Host ("legacy exe: " + $legacy + " version=" + (Get-Item $legacy).VersionInfo.FileVersion + " marker=MoteAboutDialog")
 
 # 4) serve 侧 902 清单 + 信封仍在（G2 的「有新版本」数据源）

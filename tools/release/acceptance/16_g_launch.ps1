@@ -25,15 +25,15 @@ if (-not $exe -or -not (Test-Path $exe)) { throw "exe not found for target=$Targ
 
 # legacy 形态内容校验：旧壳编入了 about_dialog 的窗口类名字面量，Fenestra 目标已移出该源
 if ($Target -eq 'legacy') {
-    $ascii = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
-    if ($ascii -notmatch 'MoteAboutDialog') { throw "legacy exe is not the old shell (no MoteAboutDialog marker): $exe" }
+    $u16 = [Text.Encoding]::Unicode.GetString([IO.File]::ReadAllBytes($exe))
+    if ($u16 -notmatch 'MoteAboutDialog') { throw "legacy exe is not the old shell (no MoteAboutDialog marker): $exe" }
     Write-Host "legacy shell marker OK"
 }
 
-$envLine = ''
+$envLine = "set MOTE_LOG=C:\Users\Lin\mote_native.log"
 switch ($Update) {
-    'local' { $envLine = 'set MOTE_UPDATE_URL=http://127.0.0.1:8000/mote/updates/stable/manifest.json' }
-    'dead'  { $envLine = 'set MOTE_UPDATE_URL=http://127.0.0.1:9/mote/updates/stable/manifest.json' }
+    'local' { $envLine += "`r`nset MOTE_UPDATE_URL=http://127.0.0.1:8000/mote/updates/stable/manifest.json" }
+    'dead'  { $envLine += "`r`nset MOTE_UPDATE_URL=http://127.0.0.1:9/mote/updates/stable/manifest.json" }
 }
 
 # 清「已检查」记录 → 关于页初始态回到未检查（保留 InstallId 分桶标识）
